@@ -29,9 +29,16 @@ function MEL.FindSpawnerField(ent_or_entclass, field_name)
     local ent_table = MEL.EntTables[ent_class]
     local spawner = ent_table and ent_table.Spawner
     if not spawner then return end
-    if MEL.SpawnerFieldMappings[ent_class] and MEL.SpawnerFieldMappings[ent_class][field_name] then return spawner[MEL.SpawnerFieldMappings[ent_class][field_name].index] end
+    local mapping = MEL.SpawnerFieldMappings[ent_class] and MEL.SpawnerFieldMappings[ent_class][field_name]
+    if mapping then
+        local field = spawner[mapping.index]
+        if istable(field) and (field.Name or field[SpawnerC.NAME]) == field_name then return field end
+    end
     for i, field in pairs(spawner) do
-        if istable(field) and isnumber(i) and #field ~= 0 and field[SpawnerC.NAME] == field_name then return field end
+        if isnumber(i) and istable(field) and (field.Name or field[SpawnerC.NAME]) == field_name then
+            if mapping then mapping.index = i end
+            return field
+        end
     end
 end
 
