@@ -237,25 +237,44 @@ local scopes = {
 
 local function loadRecipe(filename)
     local File = string.GetFileFromFilename(filename)
+    -- RECIPE is a legacy global. Clear it before every include so a malformed
+    -- recipe cannot accidentally reuse the previous file's registration.
+    RECIPE = nil
     CURRENT_SCOPE = string.sub(File, 1, 3)
     if File[3] == "_" then CURRENT_SCOPE = string.sub(File, 1, 2) end
     if CURRENT_SCOPE ~= "sv" and CURRENT_SCOPE ~= "sh" and CURRENT_SCOPE ~= "cl" then CURRENT_SCOPE = "sh" end
     -- load recipe
     -- send shared or client recipe to client
     if SERVER and (CURRENT_SCOPE == "sh" or CURRENT_SCOPE == "cl") then AddCSLuaFile(filename) end
-    include(filename)
+
+    local includeOk, includeError = xpcall(function()
+        include(filename)
+    end, debug.traceback)
+    if not includeOk then
+        MEL._LogError(Format("failed to load recipe file %s: %s", filename, includeError))
+        RECIPE = nil
+        CURRENT_SCOPE = nil
+        return
+    end
+
     if CLIENT and CURRENT_SCOPE == "sv" and not game.SinglePlayer() then
         MEL._LogError("ACHTUNG!!! SERVER RECIPE ON CLIENT!!!")
+        RECIPE = nil
+        CURRENT_SCOPE = nil
         return
     end
 
     if not RECIPE then
         MEL._LogError("looks like RECIPE table for " .. filename .. " is nil. Ensure that DefineRecipe was called.")
+        RECIPE = nil
+        CURRENT_SCOPE = nil
         return
     end
 
     if not RECIPE.TrainType then
         MEL._LogError("looks like you forgot to specify train type for " .. filename .. ". Refusing to load it.")
+        RECIPE = nil
+        CURRENT_SCOPE = nil
         return
     end
 
@@ -274,6 +293,8 @@ local function loadRecipe(filename)
     if not MEL.Recipes[RECIPE.ClassName] then MEL.Recipes[RECIPE.ClassName] = {} end
     if MEL.Recipes[RECIPE.ClassName][RECIPE.Scope] then
         MEL._LogError(Format("recipe with name \"%s\" and scope %s already exists. Refusing to load recipe from %s.", RECIPE.ClassName, RECIPE.Scope, filename))
+        RECIPE = nil
+        CURRENT_SCOPE = nil
         return
     end
 
@@ -281,6 +302,7 @@ local function loadRecipe(filename)
     -- initialize recipe
     if RECIPE.BackportPriority and backportsNeeded or not RECIPE.BackportPriority then initRecipe(RECIPE) end
     RECIPE = nil
+    CURRENT_SCOPE = nil
 end
 
 local function discoverRecipies()
@@ -293,7 +315,16 @@ local function discoverRecipies()
             continue
         end
 
-        loadRecipe(recipe_file, scope)
+        local ok, err = xpcall(function()
+            loadRecipe(recipe_file, scope)
+        end, debug.traceback)
+        if not ok then
+            -- A broken recipe must not prevent the remaining recipes from
+            -- loading, otherwise the client spawner may have no train list.
+            RECIPE = nil
+            CURRENT_SCOPE = nil
+            MEL._LogError(Format("recipe loader failed for %s: %s", recipe_file, err))
+        end
     end
 
     MEL._LogInfo(Format("loaded %d recipies", #table.GetKeys(MEL.Recipes)))

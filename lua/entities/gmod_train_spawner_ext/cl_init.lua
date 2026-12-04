@@ -100,10 +100,13 @@ local function drawMenuBar(frame)
 end
 
 local function getEntityTypes()
-	for i, class in pairs(MEL.TrainClasses) do
+	entityTypes = {}
+	entityTypesIndexes = {}
+	for _, class in pairs(MEL.TrainClasses or {}) do
 		local entityTable = MEL.getEntTable(class)
-		if not entityTable.Spawner then continue end
-		local entityList = list.Get("SpawnableEntities")[class]
+		if not entityTable or not istable(entityTable.Spawner) then continue end
+		local spawnableEntities = list.Get("SpawnableEntities") or {}
+		local entityList = spawnableEntities[class]
 		local displayName = nil
 		if entityList then
 			displayName = entityList.PrintName
@@ -115,8 +118,20 @@ local function getEntityTypes()
 			displayName = class
 		end
 
-		entityTypes[class] = displayName
+		entityTypes[class] = displayName or class
 	end
+
+	-- Keep the menu usable even if no train entries were registered because
+	-- another recipe failed to load.
+	if next(entityTypes) == nil then
+		for class, entityList in pairs(list.Get("SpawnableEntities") or {}) do
+			local stored = scripted_ents.GetStored(class)
+			local entTable = stored and stored.t
+			if not entTable or not istable(entTable.Spawner) then continue end
+			entityTypes[class] = (entityList and entityList.PrintName) or entTable.Spawner.Name or class
+		end
+	end
+
 end
 
 local optionsPanelsRegistry = {}
@@ -454,7 +469,7 @@ local function drawSidebar(frame)
 	panelRegistry.entityTypeComboBox:SetFont("Arial15Bold")
 	panelRegistry.entityTypeComboBox:SetTextColor()
 	local counter = 1
-	for entityType, displayName in pairs(entityTypes) do
+	for entityType, displayName in SortedPairs(entityTypes) do
 		if hook.Run("Metrostroi.Spawner.RestrictTypeOnClient", entityType) then continue end
 
 		entityTypesIndexes[entityType] = counter
@@ -581,7 +596,8 @@ local function draw(frame)
 	drawActionbar(frame)
 	drawSidebar(frame)
 	drawMain(frame)
-	local entityTypeIndex = entityTypesIndexes[panelRegistry.rootFrame:GetCookie("lastEntityType")] or 1
+	local lastEntityType = panelRegistry.rootFrame:GetCookie("lastEntityType")
+	local entityTypeIndex = entityTypesIndexes[lastEntityType] or 1
 	-- FIXME: if we call this in same tick, max amount of options that we can have would be limited to amount of options on first draw.. wtf
 	timer.Simple(0, function()
 		if IsValid(panelRegistry.entityTypeComboBox) and panelRegistry.entityTypeComboBox:GetOptionText(entityTypeIndex) then
