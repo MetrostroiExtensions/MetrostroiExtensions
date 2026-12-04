@@ -315,7 +315,7 @@ function TOOL:SpawnWagon(trace)
         if self.Train.Spawner.func then self.Train.Spawner.func(ent, i, self.Settings.wagonCount, LastRot) end
         if self.Train.Spawner.wagfunc then ent:GenerateWagonNumber(function(_, number) return self.Train.Spawner.wagfunc(ent, i, number) end) end
         if ent.TrainSpawnerUpdate then ent:TrainSpawnerUpdate() end
-        for k, v in pairs(ent.CustomSpawnerUpdates) do
+        for k, v in pairs(ent.CustomSpawnerUpdates or {}) do
             if k ~= "BaseClass" then v(ent) end
         end
 
@@ -450,7 +450,7 @@ function TOOL:LeftClick(trace)
                 if self.Train.Spawner.func then self.Train.Spawner.func(ent, k, self.Settings.wagonCount, rot) end
                 ent:GenerateWagonNumber(self.Train.Spawner.wagfunc)
                 if ent.TrainSpawnerUpdate then ent:TrainSpawnerUpdate() end
-                for k, v in pairs(ent.CustomSpawnerUpdates) do
+                for k, v in pairs(ent.CustomSpawnerUpdates or {}) do
                     if k ~= "BaseClass" then v(ent) end
                 end
 
@@ -497,7 +497,7 @@ function TOOL:RightClick(trace)
                 if self.Train.Spawner.func then self.Train.Spawner.func(ent, k, self.Settings.wagonCount, rot) end
                 ent:GenerateWagonNumber(self.Train.Spawner.wagfunc)
                 if ent.TrainSpawnerUpdate then ent:TrainSpawnerUpdate() end
-                for k, v in pairs(ent.CustomSpawnerUpdates) do
+                for k, v in pairs(ent.CustomSpawnerUpdates or {}) do
                     if k ~= "BaseClass" then v(ent) end
                 end
 
