@@ -589,8 +589,13 @@ function RECIPE:Inject(ent, entclass)
         end)
 
         function ent.ShouldDrawClientEnt(wagon, k, v)
-            if wagon.Hidden[k] or wagon.Hidden.anim[k] then return false end
-            v = v or wagon.ClientProps[k]
+            -- Keep 1-argument Workshop signature ShouldDrawClientEnt(v) working for third-party addons
+            if istable(k) and v == nil then
+                v = k
+            else
+                if wagon.Hidden[k] or wagon.Hidden.anim[k] then return false end
+                v = v or wagon.ClientProps[k]
+            end
             if not v then return false end
             local distance = LocalPlayer():GetPos():Distance(wagon:LocalToWorld(v.pos))
             local renderDist = C_RenderDistance:GetFloat()
@@ -773,9 +778,9 @@ function RECIPE:Inject(ent, entclass)
 
                 cam.IgnoreZ(true)
                 for i, vHandle in pairs(wagon.Sprites or {}) do
-                    local br = wagon.LightBrightness[i]
-                    local lightData = wagon.LightsOverride[i] or wagon.Lights[i]
-                    if lightData[1] ~= "glow" and lightData[1] ~= "light" or br <= 0 then continue end
+                    local br = wagon.LightBrightness and wagon.LightBrightness[i]
+                    local lightData = (wagon.LightsOverride and wagon.LightsOverride[i]) or (wagon.Lights and wagon.Lights[i])
+                    if not lightData or (lightData[1] ~= "glow" and lightData[1] ~= "light") or not br or br <= 0 then continue end
                     local pos = wagon:LocalToWorld(lightData[2])
                     local visibility = util.PixelVisible(pos, lightData.size or 5, vHandle) --math.max(0,util.PixelVisible(pos, 5, vHandle)-0.25)/0.75
                     if visibility > 0 then
@@ -961,7 +966,8 @@ function RECIPE:Inject(ent, entclass)
                 if wagon.Lights and wagon.GlowingLights then
                     for id, light in pairs(wagon.GlowingLights) do
                         if not IsValid(light) then continue end
-                        local lightData = wagon.Lights[id]
+                        local lightData = (wagon.LightsOverride and wagon.LightsOverride[id]) or wagon.Lights[id]
+                        if not lightData then continue end
                         light:SetPos(wagon:LocalToWorld(lightData[2]))
                         light:SetAngles(wagon:LocalToWorldAngles(lightData[3]))
                     end

@@ -58,8 +58,8 @@ end
 
 function MEL.Helpers.SpawnerEnsureNamedFormat(option)
     local convertedOption = {}
-    -- TODO: why do we even get functions here sometimes?
-    if isfunction(option) then return option end
+    -- TODO: why do we even get functions/primitives here sometimes?
+    if not istable(option) then return option end
     -- already in named format, no need to convert it
     if option.Name then
         convertedOption = option

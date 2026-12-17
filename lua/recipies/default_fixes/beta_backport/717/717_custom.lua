@@ -16,26 +16,44 @@ MEL.DefineRecipe("717_custom", "gmod_subway_81-717_mvm_custom")
 RECIPE.BackportPriority = 6
 
 local SpawnerC = include("metrostroi/extensions/constants/spawner.lua")
+local function setListElements(field, elements)
+    if not field then return end
+    if field.Name then
+        field.Elements = elements
+    else
+        field[SpawnerC.List.ELEMENTS] = elements
+    end
+end
+
+local function setListWagonCallback(field, callback)
+    if not field then return end
+    if field.Name then
+        field.WagonCallback = callback
+    else
+        field[SpawnerC.List.WAGON_CALLBACK] = callback
+    end
+end
+
 function RECIPE:Inject(ent, ent_class)
-    MEL.FindSpawnerField(ent_class, "Scheme")[SpawnerC.List.ELEMENTS] = function()
+    setListElements(MEL.FindSpawnerField(ent_class, "Scheme"), function()
         local Schemes = {}
         for k, v in pairs(Metrostroi.Skins["717_new_schemes"] or {}) do
             Schemes[k] = v.name or k
         end
         return Schemes
-    end
+    end)
 
-    MEL.FindSpawnerField(ent_class, "Announcer")[SpawnerC.List.ELEMENTS] = function()
+    setListElements(MEL.FindSpawnerField(ent_class, "Announcer"), function()
         local Announcer = {}
         for k, v in pairs(Metrostroi.AnnouncementsASNP or {}) do
             Announcer[k] = v.name or k
         end
         return Announcer
-    end
+    end)
 
-    MEL.FindSpawnerField(ent_class, "MaskType")[SpawnerC.List.ELEMENTS] = {"2-2 (M)","2-2-2","2-2-2 (M)","1-4-1 (M)"}
+    setListElements(MEL.FindSpawnerField(ent_class, "MaskType"), {"2-2 (M)", "2-2-2", "2-2-2 (M)", "1-4-1 (M)"})
 
-    MEL.FindSpawnerField(ent, "SpawnMode")[SpawnerC.List.WAGON_CALLBACK] = function(wagon, val, rot, i, wagnum, rclk)
+    setListWagonCallback(MEL.FindSpawnerField(ent, "SpawnMode"), function(wagon, val, rot, i, wagnum, rclk)
         if rclk then return end
         if wagon._SpawnerStarted ~= val then
             wagon.VB:TriggerInput("Set", val <= 2 and 1 or 0)
@@ -78,7 +96,7 @@ function RECIPE:Inject(ent, ent_class)
         wagon.Pneumatic.TrainLinePressure = val == 3 and math.random() * 4 or val == 2 and 4.5 + math.random() * 3 or 7.6 + math.random() * 0.6
         wagon.Pneumatic.BrakeLinePressure = val == 4 and 5.2 or val == 1 and 2.3 or math.min(wagon.Pneumatic.TrainLinePressure + 0.25, math.random() * 4)
         wagon.Pneumatic.WorkingChamberPressure = val == 3 and math.random() * 1.0 or val == 2 and 4.0 + math.random() * 1.0 or 5.2
-    end
+    end)
 end
 
 function RECIPE:InjectNeeded()

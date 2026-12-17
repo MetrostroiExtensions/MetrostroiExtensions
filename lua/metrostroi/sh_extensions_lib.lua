@@ -77,8 +77,11 @@ function MEL._LogWarning(msg)
 end
 
 function MEL._LogError(msg)
-    if RECIPE then ErrorNoHaltWithStack(Format("%s Error from recipe %s!: %s\n", LOG_PREFIX, RECIPE.ClassName, msg)) end
-    ErrorNoHaltWithStack(Format("%s Error!: %s\n", LOG_PREFIX, msg))
+    if RECIPE then
+        ErrorNoHaltWithStack(Format("%s Error from recipe %s!: %s\n", LOG_PREFIX, RECIPE.ClassName, msg))
+    else
+        ErrorNoHaltWithStack(Format("%s Error!: %s\n", LOG_PREFIX, msg))
+    end
 end
 
 function MEL.LogErrorFactory()
@@ -265,7 +268,7 @@ local function loadRecipe(filename)
     end
 
     if not RECIPE then
-        MEL._LogError("looks like RECIPE table for " .. filename .. " is nil. Ensure that DefineRecipe was called.")
+        MEL._LogWarning("looks like RECIPE table for " .. filename .. " is nil. Ensure that DefineRecipe was called (or ignore if this file is not a MEL recipe).")
         RECIPE = nil
         CURRENT_SCOPE = nil
         return
@@ -367,6 +370,9 @@ local function restoreClientRecipeDefaults()
 end
 
 local function getEntTables()
+    -- Reset class lists so repeated calls (e.g. backports + main inject) do not duplicate entries
+    MEL.MetrostroiClasses = {}
+    MEL.TrainClasses = {}
     -- we are using this method cause default metrotroi table caused problems
     for entclass in pairs(scripted_ents.GetList()) do
         local prefix = string.sub(entclass, 1, 11)
@@ -774,6 +780,8 @@ if CLIENT then
         MEL.AnimateOverrides = {}
         MEL.AnimateValueOverrides = {}
         MEL.HidePanelOverrides = {}
+        MEL.SetLightPowerPowerOverrides = {}
+        MEL.SetLightPowerBrightnessOverrides = {}
         MEL.ClientPropsToReload = {}
         MEL.DecoratorCache = {}
         MEL._UpdatedButtonmaps = {}
@@ -782,8 +790,21 @@ if CLIENT then
         getEntTables()
         if backportsNeeded then inject(true) end
         inject()
-        -- try to reload all spawned trains csents and buttonmaps
+        -- try to reload all spawned trains csents, lights and buttonmaps
         for ent, _ in pairs(Metrostroi.SpawnedTrains) do
+            if ent:GetClass() ~= "gmod_subway_base" then
+                Metrostroi.GenerateClientProps(ent)
+                MEL._reloadButtonMapProps(ent)
+            end
+
+            for _, light in pairs(ent.GlowingLights or {}) do
+                if IsValid(light) then light:Remove() end
+            end
+
+            ent.GlowingLights = {}
+            ent.LightBrightness = {}
+            ent.Sprites = {}
+            ent.HiddenLamps = {}
             ent.ClientPropsInitialized = false
             ent:RemoveCSEnts()
             ent:ClearButtons()

@@ -40,6 +40,8 @@ function TRAIN_SYSTEM:Initialize()
     self.TriggerNames = {"IGLA1U", "IGLA1", "IGLA1D", "IGLA2U", "IGLA2", "IGLA2D",}
     self.Triggers = {}
     self.State = -2
+    self.State2 = 0
+    self.PCBKCount = 0
 end
 
 if TURBOSTROI then return end
