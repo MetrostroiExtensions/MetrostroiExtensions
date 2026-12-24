@@ -136,7 +136,79 @@ end
 
 local optionsPanelsRegistry = {}
 local optionsRegistry = {}
+local searchSectionsRegistry = {}
 local isAllDraw = false
+
+local CYRILLIC_UPPER_TO_LOWER = {
+	["А"]="а",["Б"]="б",["В"]="в",["Г"]="г",["Д"]="д",["Е"]="е",["Ё"]="ё",["Ж"]="ж",
+	["З"]="з",["И"]="и",["Й"]="й",["К"]="к",["Л"]="л",["М"]="м",["Н"]="н",["О"]="о",
+	["П"]="п",["Р"]="р",["С"]="с",["Т"]="т",["У"]="у",["Ф"]="ф",["Х"]="х",["Ц"]="ц",
+	["Ч"]="ч",["Ш"]="ш",["Щ"]="щ",["Ъ"]="ъ",["Ы"]="ы",["Ь"]="ь",["Э"]="э",["Ю"]="ю",["Я"]="я"
+}
+
+local function toLowerUTF8(str)
+	if not isstring(str) or str == "" then return "" end
+	str = string.lower(str)
+	return (string.gsub(str, "[\208\209][\128-\191]", function(ch)
+		return CYRILLIC_UPPER_TO_LOWER[ch] or ch
+	end))
+end
+
+local function buildOptionSearchText(option, panel, sectionTitle, subsectionTitle)
+	local parts = {
+		option.Translation or "",
+		option.Name or "",
+		sectionTitle or "",
+		subsectionTitle or "",
+	}
+	if IsValid(panel) and panel.ComboBox and istable(panel.ComboBox.Choices) then
+		for _, choiceText in ipairs(panel.ComboBox.Choices) do
+			parts[#parts + 1] = tostring(choiceText)
+		end
+	end
+	return toLowerUTF8(table.concat(parts, " "))
+end
+
+local function applySearchFilter(rawQuery)
+	local query = toLowerUTF8(string.Trim(rawQuery or ""))
+	local isFiltering = query ~= ""
+
+	if IsValid(panelRegistry.searchClearBtn) then
+		panelRegistry.searchClearBtn:SetVisible(isFiltering)
+	end
+
+	for _, sectionEntry in ipairs(searchSectionsRegistry) do
+		local sectionVisible = false
+		for _, subEntry in ipairs(sectionEntry.subsections) do
+			local subVisible = false
+			for _, optEntry in ipairs(subEntry.options) do
+				if IsValid(optEntry.panel) then
+					local match = (not isFiltering) or (string.find(optEntry.searchText, query, 1, true) ~= nil)
+					optEntry.panel:SetVisible(match)
+					if match then subVisible = true end
+				end
+			end
+			if IsValid(subEntry.header) then
+				subEntry.header:SetVisible(subVisible)
+			end
+			if subVisible then sectionVisible = true end
+		end
+		if IsValid(sectionEntry.header) then
+			sectionEntry.header:SetVisible(sectionVisible)
+		end
+	end
+
+	if IsValid(panelRegistry.layout) then
+		panelRegistry.layout:InvalidateLayout(true)
+		panelRegistry.layout:Layout()
+	end
+	if IsValid(panelRegistry.scrollPanel) then
+		panelRegistry.scrollPanel:InvalidateLayout(true)
+		if isFiltering and IsValid(panelRegistry.scrollPanel.VBar) then
+			panelRegistry.scrollPanel.VBar:SetScroll(0)
+		end
+	end
+end
 local isPopulatingValues = false
 local isEvaluatingConflicts = false
 
@@ -397,7 +469,7 @@ local function aggregateBySection(spawner)
 	return bySection
 end
 
-local function drawOptions(options)
+local function drawOptions(options, targetList, sectionTitle, subsectionTitle)
 	if not options then
 		-- TODO: why?
 		return
@@ -438,6 +510,12 @@ local function drawOptions(options)
 		if not panel then continue end
 		optionsPanelsRegistry[option.Name] = panel
 		optionsRegistry[option.Name] = option
+		if targetList then
+			targetList[#targetList + 1] = {
+				panel = panel,
+				searchText = buildOptionSearchText(option, panel, sectionTitle, subsectionTitle),
+			}
+		end
 	end
 end
 
@@ -452,22 +530,27 @@ local function getSectionTranslation(sectionName)
 	return langName == sectionNameFormated and sectionName or langName
 end
 
-local function drawSubsections(subsections)
+local function drawSubsections(subsections, sectionEntry, sectionTitle)
 	-- draw Default subsection first without section label
-	drawOptions(subsections.Default)
+	local defaultSub = { header = nil, options = {} }
+	drawOptions(subsections.Default, defaultSub.options, sectionTitle, "")
+	sectionEntry.subsections[#sectionEntry.subsections + 1] = defaultSub
 	subsections.Default = nil
 	-- draw all other subsections
 	for sectionName, options in pairs(subsections) do
+		local subTitle = getSectionTranslation(sectionName)
 		local subsectionPanel = panelRegistry.layout:Add("DPanel")
 		subsectionPanel.OwnLine = true
 		subsectionPanel:SetPaintBackground(false)
 		subsectionPanel:SetTall(utils.resizeHeight(30))
 		subsectionPanel:SetWide(utils.resizeWidth(200))
 		subsectionLabel = subsectionPanel:Add("DLabel")
-		subsectionLabel:SetText(getSectionTranslation(sectionName))
+		subsectionLabel:SetText(subTitle)
 		subsectionLabel:SetFont("Arial20Bold")
 		subsectionLabel:Dock(BOTTOM)
-		drawOptions(options)
+		local subEntry = { header = subsectionPanel, options = {} }
+		drawOptions(options, subEntry.options, sectionTitle, subTitle)
+		sectionEntry.subsections[#sectionEntry.subsections + 1] = subEntry
 	end
 end
 
@@ -475,21 +558,27 @@ local function drawSections(sections)
 	isAllDraw = false
 	optionsPanelsRegistry = {}
 	optionsRegistry = {}
+	searchSectionsRegistry = {}
 	-- draw Default section first without section label
-	drawSubsections(sections.Default)
+	local defaultSection = { header = nil, subsections = {} }
+	drawSubsections(sections.Default, defaultSection, "")
+	searchSectionsRegistry[#searchSectionsRegistry + 1] = defaultSection
 	sections.Default = nil
 	-- draw all other sections
 	for sectionName, subsections in pairs(sections) do
+		local secTitle = getSectionTranslation(sectionName)
 		local sectionPanel = panelRegistry.layout:Add("DPanel")
 		sectionPanel.OwnLine = true
 		sectionPanel:SetPaintBackground(false)
 		sectionPanel:SetTall(utils.resizeHeight(60))
 		sectionPanel:SetWide(utils.resizeWidth(200))
 		sectionLabel = sectionPanel:Add("DLabel")
-		sectionLabel:SetText(getSectionTranslation(sectionName))
+		sectionLabel:SetText(secTitle)
 		sectionLabel:SetFont("Arial30Bold")
 		sectionLabel:Dock(BOTTOM)
-		drawSubsections(subsections)
+		local secEntry = { header = sectionPanel, subsections = {} }
+		drawSubsections(subsections, secEntry, secTitle)
+		searchSectionsRegistry[#searchSectionsRegistry + 1] = secEntry
 	end
 
 	-- Some trains rely on this (e.g. Ezh3 RU1)
@@ -624,6 +713,12 @@ local function entityTypeCallback(self, index, value)
 	image = string.Replace(image, "_custom", "")
 	panelRegistry.entityImage:SetImage(image, BACKUP_TRAIN_IMAGE)
 	panelRegistry.layout:Clear()
+	if IsValid(panelRegistry.searchBox) then
+		panelRegistry.searchBox:SetValue("")
+	end
+	if IsValid(panelRegistry.searchClearBtn) then
+		panelRegistry.searchClearBtn:SetVisible(false)
+	end
 
 	drawPresets()
 
@@ -703,10 +798,47 @@ local function drawSidebar(frame)
 end
 
 local function drawMain(frame)
-	local panel = vgui.Create("DScrollPanel", frame)
+	local container = vgui.Create("DPanel", frame)
+	container:SetPaintBackground(false)
+	container:Dock(FILL)
+
+	local searchBar = vgui.Create("DPanel", container)
+	searchBar:SetPaintBackground(false)
+	searchBar:Dock(TOP)
+	searchBar:SetTall(utils.resizeHeight(28))
+	searchBar:DockMargin(0, 0, 0, utils.resizeHeight(6))
+
+	local clearBtn = vgui.Create("DButton", searchBar)
+	clearBtn:Dock(RIGHT)
+	clearBtn:SetWide(utils.resizeWidth(28))
+	clearBtn:DockMargin(utils.resizeWidth(4), 0, 0, 0)
+	clearBtn:SetText("✕")
+	clearBtn:SetVisible(false)
+	panelRegistry.searchClearBtn = clearBtn
+
+	local searchBox = vgui.Create("DTextEntry", searchBar)
+	searchBox:Dock(FILL)
+	local placeholder = Metrostroi.GetPhrase("Spawner.Search")
+	if not placeholder or placeholder == "Spawner.Search" then
+		placeholder = "Поиск по опциям..."
+	end
+	searchBox:SetPlaceholderText(placeholder)
+	searchBox:SetUpdateOnType(true)
+	searchBox.OnValueChange = function(self, value)
+		applySearchFilter(value)
+	end
+	clearBtn.DoClick = function()
+		searchBox:SetValue("")
+		applySearchFilter("")
+		searchBox:RequestFocus()
+	end
+	panelRegistry.searchBox = searchBox
+
+	local panel = vgui.Create("DScrollPanel", container)
 	panel:SetPaintBackground(true)
 	panel:SetBackgroundColor(derma.Color("bg_color_sleep", panel))
 	panel:Dock(FILL)
+	panelRegistry.scrollPanel = panel
 	panelRegistry.layout = vgui.Create("DIconLayout", panel)
 	panelRegistry.layout:SetZPos(10)
 	panelRegistry.layout:Dock(FILL)
