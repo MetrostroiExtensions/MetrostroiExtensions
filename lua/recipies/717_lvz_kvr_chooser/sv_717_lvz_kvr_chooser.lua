@@ -39,7 +39,6 @@ function RECIPE:Inject(ent)
 
         -- wagon:SetNW2Int("Crane", isKVR and 1 or 0)
         wagon:SetNW2Bool("NewSeats", isKVR or seats)
-        wagon:SetNW2Bool("NewSeats", isKVR or seats)
         wagon:UpdateTextures()
         wagon:UpdateLampsColors()
     end, 1)

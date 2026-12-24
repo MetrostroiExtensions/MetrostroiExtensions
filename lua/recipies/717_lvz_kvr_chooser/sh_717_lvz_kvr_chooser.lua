@@ -19,13 +19,14 @@ function RECIPE:InjectSpawner(entclass)
         Name = "WagonType",
         Translation = "Spawner.717.WagonType",
         Type = "List",
-        Elements = {"Random", "81-717", "81-717.5 (KVR)"}
+        Elements = {"Random", "81-717", "81-717.5 (KVR)"},
+        AlsoBase = true,
     }, function(wagon, elements_length)
         local type_ = wagon:GetNW2Int("Type")
         local isKVR = false
         if type_ == 1 then
             isKVR = wagon.WagonNumber >= 8875 or math.random() > 0.5
-        elseif typ == 3 then
+        elseif type_ == 3 then
             isKVR = true
         end
         return isKVR and 3 or 2

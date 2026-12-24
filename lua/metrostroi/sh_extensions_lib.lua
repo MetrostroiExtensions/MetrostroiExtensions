@@ -399,38 +399,53 @@ function MEL.getEntTable(ent_class)
     return ent_table
 end
 
+local function processRandomField(wagon, entclass, custom, name, data)
+    local field_in_spawner = custom or (MEL.FindSpawnerField(entclass, name) ~= nil)
+    if data.type_ == "List" then
+        local elements_length = data.elements_length
+        local value = wagon:GetNW2Int(name, 1)
+        if not field_in_spawner or value == 1 then
+            if data.distribution then
+                value = MEL.Helpers.getWeightedRandomValue(data.distribution) + 1 -- +1 cause first is random, and we dont include it in distribution table
+            elseif data.callback then
+                value = data.callback(wagon, elements_length)
+            else
+                value = math.random(2, elements_length)
+            end
+        end
+
+        wagon:SetNW2Int(name, value - 1)
+    elseif data.type_ == "Slider" then
+        local min = data.min
+        local max = data.max
+        local decimals = data.decimals
+        local value = wagon:GetNW2Float(name, min)
+        if not field_in_spawner or value == min then
+            if decimals > 0 then
+                wagon:SetNW2Float(name, math.Rand(min + 1 / decimals, max))
+            else
+                wagon:SetNW2Float(name, math.random(min + 1, max))
+            end
+        end
+    end
+end
+
 local function randomFieldHelper(wagon, entclass)
     if entclass ~= wagon:GetClass() then return end
     math.randomseed(wagon.WagonNumber + wagon.SubwayTrain.EKKType)
     local custom = true
-    if table.HasValue(MEL.TrainFamilies["717_714_mvm"], entclass) then custom = wagon.CustomSettings and true or false end
-    for name, data in pairs(MEL.RandomFields[entclass]) do
-        if data.type_ == "List" then
-            local elements_length = data.elements_length
-            local value = wagon:GetNW2Int(name, 1)
-            if not custom or value == 1 then
-                if data.distribution then
-                    value = MEL.Helpers.getWeightedRandomValue(data.distribution) + 1 -- +1 cause first is random, and we dont include it in distribution table
-                elseif data.callback then
-                    value = data.callback(wagon, elements_length)
-                else
-                    value = math.random(2, elements_length)
-                end
-            end
+    if table.HasValue(MEL.TrainFamilies["717_714_mvm"], entclass) or table.HasValue(MEL.TrainFamilies["717_714_lvz"], entclass) then
+        custom = wagon.CustomSettings and true or false
+    end
 
-            wagon:SetNW2Int(name, value - 1)
-        elseif data.type_ == "Slider" then
-            local min = data.min
-            local max = data.max
-            local decimals = data.decimals
-            local value = wagon:GetNW2Float(name, min)
-            if not custom or value == min then
-                if decimals > 0 then
-                    wagon:SetNW2Float(name, math.Rand(min + 1 / decimals, max))
-                else
-                    wagon:SetNW2Float(name, math.random(min + 1, max))
-                end
-            end
+    -- Resolve WagonType first so dependent callbacks (e.g., KVR pult skin / crane / equipment) see the final value
+    if MEL.RandomFields[entclass]["WagonType"] then
+        processRandomField(wagon, entclass, custom, "WagonType", MEL.RandomFields[entclass]["WagonType"])
+    end
+
+    for name, data in pairs(MEL.RandomFields[entclass]) do
+        if name ~= "WagonType" then
+            processRandomField(wagon, entclass, custom, name, data)
         end
     end
 
@@ -460,15 +475,19 @@ end
 
 local function injectFieldUpdateHelper(entclass)
     if not MEL.ClientPropsToReload[entclass] then return end
-    -- add helper inject to server UpdateWagonNumber in order to reload all models, that should be reloaded
+    -- add helper inject to client UpdateWagonNumber & Think in order to reload all models,
+    -- even if NW2 vars arrive after UpdateWagonNumber
     local entclass_inject = entclass
     if entclass == "gmod_subway_81-717_mvm_custom" then entclass_inject = "gmod_subway_81-717_mvm" end
-    MEL.InjectIntoClientFunction(entclass_inject, "UpdateWagonNumber", function(wagon)
+    if entclass == "gmod_subway_81-717_lvz_custom" then entclass_inject = "gmod_subway_81-717_lvz" end
+
+    local function checkReloadProps(wagon, forceDebug)
         wagon.MELClientPropReloadValues = wagon.MELClientPropReloadValues or {}
 
         for key, props in pairs(MEL.ClientPropsToReload[entclass]) do
-            local value = wagon:GetNW2Int(key, 1)
-            if MEL.IsDebug() or wagon.MELClientPropReloadValues[key] ~= value then
+            local value = wagon:GetNW2Var(key)
+            if value == nil then value = wagon:GetNW2Int(key, 1) end
+            if (forceDebug and MEL.IsDebug()) or wagon.MELClientPropReloadValues[key] ~= value then
                 for _, prop_name in pairs(props) do
                     wagon:RemoveCSEnt(prop_name)
                 end
@@ -476,6 +495,17 @@ local function injectFieldUpdateHelper(entclass)
                 wagon.MELClientPropReloadValues[key] = value
             end
         end
+    end
+
+    MEL.InjectIntoClientFunction(entclass_inject, "UpdateWagonNumber", function(wagon)
+        checkReloadProps(wagon, true)
+    end)
+
+    MEL.InjectIntoClientFunction(entclass_inject, "Think", function(wagon)
+        local now = CurTime()
+        if (wagon._MELNextPropReloadCheck or 0) > now then return end
+        wagon._MELNextPropReloadCheck = now + 0.25
+        checkReloadProps(wagon, false)
     end)
 end
 
@@ -671,17 +701,6 @@ local function inject(isBackports)
         end)
     end
 
-    if CLIENT then
-        logDebug("Precaching models...")
-        local model_count = 0
-        for _, model in pairs(MEL.ModelPrecacheTable) do
-            model_count = model_count + 1
-            util.PrecacheModel(model)
-        end
-
-        logDebug(Format("Precached %d models", model_count))
-    end
-
     -- inject into functions with some helpers first
     for entclass, entTable in pairs(MEL.EntTables) do
         if SERVER then injectRandomFieldHelper(entclass, entTable) end
@@ -699,6 +718,96 @@ local function inject(isBackports)
     -- inject into systems
     for systemClass, systemTable in pairs(Metrostroi.BaseSystems) do
         injectFunction(Format("sys_%s", systemClass), systemTable)
+    end
+
+    if CLIENT then
+        MEL._PrecachedModels = MEL._PrecachedModels or {}
+        MEL._PrecachedLightMaterials = MEL._PrecachedLightMaterials or {}
+        local precacheQueue = MEL._PrecacheQueue or {}
+        MEL._PrecacheQueue = precacheQueue
+
+        local lightMatCount = 0
+        for _, entTable in pairs(MEL.EntTables) do
+            if istable(entTable.ClientProps) then
+                for k, prop in pairs(entTable.ClientProps) do
+                    if k ~= "BaseClass" and istable(prop) then
+                        MEL.AddToModelPrecacheTable(prop.model)
+                    end
+                end
+            end
+
+            if istable(entTable.Lights) then
+                for k, lightData in pairs(entTable.Lights) do
+                    if k == "BaseClass" or not istable(lightData) then continue end
+                    local lightType = lightData[1]
+                    if (lightType == "light" or lightType == "glow") and Metrostroi.MakeSpriteTexture then
+                        local tex = lightData.texture or "sprites/light_glow02"
+                        if isstring(tex) and tex ~= "" then
+                            local isSprite = lightType == "light"
+                            local key = (isSprite and "s:" or "g:") .. tex
+                            if not MEL._PrecachedLightMaterials[key] then
+                                MEL._PrecachedLightMaterials[key] = true
+                                lightMatCount = lightMatCount + 1
+                                precacheQueue[#precacheQueue + 1] = {kind = "sprite", tex = tex, isSprite = isSprite}
+                            end
+                        end
+                    elseif lightType == "headlight" then
+                        local tex = lightData.texture or "effects/flashlight001"
+                        if isstring(tex) and tex ~= "" then
+                            local key = "h:" .. tex
+                            if not MEL._PrecachedLightMaterials[key] then
+                                MEL._PrecachedLightMaterials[key] = true
+                                lightMatCount = lightMatCount + 1
+                                precacheQueue[#precacheQueue + 1] = {kind = "material", tex = tex}
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        local modelCount = 0
+        for _, model in pairs(MEL.ModelPrecacheTable) do
+            if isstring(model) and model ~= "" and not MEL._PrecachedModels[model] then
+                MEL._PrecachedModels[model] = true
+                modelCount = modelCount + 1
+                precacheQueue[#precacheQueue + 1] = {kind = "model", model = model}
+            end
+        end
+
+        if #precacheQueue > 0 then
+            local queueStart = SysTime()
+            local queueIdx = MEL._PrecacheQueueIdx or 1
+            MEL._PrecacheQueueIdx = queueIdx
+            logDebug(Format("Queued precaching of %d models and %d light materials...", modelCount, lightMatCount))
+
+            hook.Add("Think", "MEL_PrecacheQueue", function()
+                local frameStart = SysTime()
+                local idx = MEL._PrecacheQueueIdx or 1
+                local total = #precacheQueue
+                while idx <= total do
+                    local item = precacheQueue[idx]
+                    idx = idx + 1
+                    if item.kind == "sprite" then
+                        Metrostroi.MakeSpriteTexture(item.tex, item.isSprite)
+                    elseif item.kind == "material" then
+                        Material(item.tex)
+                    elseif item.kind == "model" then
+                        util.PrecacheModel(item.model)
+                    end
+
+                    if SysTime() - frameStart >= 0.004 then break end
+                end
+
+                MEL._PrecacheQueueIdx = idx
+                if idx > total then
+                    hook.Remove("Think", "MEL_PrecacheQueue")
+                    MEL._PrecacheQueue = nil
+                    MEL._PrecacheQueueIdx = nil
+                    logDebug(Format("Finished background precaching in %.2f seconds", SysTime() - queueStart))
+                end
+            end)
+        end
     end
 
     MEL._LoadHelpers()
@@ -753,6 +862,7 @@ if SERVER then
         MEL.EntTables = {}
         MEL.TrainClasses = {}
         MEL.RandomFields = {}
+        MEL.SpawnerConflicts = {}
         MEL.MetrostroiClasses = {}
         MEL.SyncTableHashed = {}
         discoverRecipies()
@@ -775,6 +885,7 @@ if CLIENT then
         MEL.EntTables = {}
         MEL.TrainClasses = {}
         MEL.RandomFields = {}
+        MEL.SpawnerConflicts = {}
         MEL.MetrostroiClasses = {}
         MEL.ShowHideOverrides = {}
         MEL.AnimateOverrides = {}

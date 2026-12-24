@@ -137,6 +137,185 @@ end
 local optionsPanelsRegistry = {}
 local optionsRegistry = {}
 local isAllDraw = false
+local isPopulatingValues = false
+local isEvaluatingConflicts = false
+
+local function translateConflictReason(reason, sourceField)
+	if isstring(reason) and reason ~= "" then
+		local phrase = Metrostroi.GetPhrase(reason)
+		if phrase and phrase ~= reason then return phrase end
+		return reason
+	end
+
+	local opt = sourceField and optionsRegistry[sourceField]
+	local fieldTitle = opt and opt.Translation or sourceField or ""
+	local prefix = Metrostroi.GetPhrase("Spawner.Conflict.IncompatibleWith")
+	if not prefix or prefix == "Spawner.Conflict.IncompatibleWith" then
+		prefix = "Несовместимо с: "
+	end
+	return prefix .. fieldTitle
+end
+
+local function valueMatchesSpec(currentVal, spec, getCurrentValue)
+	if not istable(spec) then return false end
+	if isfunction(spec.predicate) then
+		return spec.predicate(currentVal, getCurrentValue) and true or false
+	end
+	if istable(spec.values) then
+		for _, v in ipairs(spec.values) do
+			if currentVal == v then return true end
+		end
+		return false
+	end
+	if istable(spec.notValues) then
+		if currentVal == nil then return false end
+		for _, v in ipairs(spec.notValues) do
+			if currentVal == v then return false end
+		end
+		return true
+	end
+	return false
+end
+
+local function resolveOptionDataIndex(entClass, fieldName, valName)
+	local classMappings = MEL.SpawnerFieldMappings and MEL.SpawnerFieldMappings[entClass]
+	local mapping = classMappings and classMappings[fieldName]
+	if mapping and mapping.list_elements and mapping.list_elements[valName] ~= nil then
+		return mapping.list_elements[valName]
+	end
+	local panel = optionsPanelsRegistry[fieldName]
+	if panel and panel.OptionByData and panel.OptionByData[valName] ~= nil then
+		return valName
+	end
+	return nil
+end
+
+local function evaluateConflicts(changedField)
+	if isEvaluatingConflicts or not isAllDraw or isPopulatingValues then return end
+	local entClass = currentSettings.entityClass
+	if not entClass then return end
+
+	local rules = MEL.SpawnerConflicts and MEL.SpawnerConflicts[entClass]
+	if not istable(rules) or #rules == 0 then
+		for _, panel in pairs(optionsPanelsRegistry) do
+			if IsValid(panel) then
+				if panel.SetDisabledOptions then panel:SetDisabledOptions(nil) end
+				if panel.SetFieldDisabled then panel:SetFieldDisabled(false) end
+			end
+		end
+		return
+	end
+
+	isEvaluatingConflicts = true
+
+	local function getCurrentValue(fieldName)
+		return currentSettings.options[fieldName]
+	end
+
+	local maxPasses = 4
+	for _ = 1, maxPasses do
+		local disabledOptionsByField = {}
+		local disabledFields = {}
+		local fallbackByField = {}
+
+		local function applyForbid(targetSpec, reasonText)
+			if not istable(targetSpec) or not targetSpec.field then return end
+			local fieldName = targetSpec.field
+			if targetSpec.disableField then
+				if not disabledFields[fieldName] then
+					disabledFields[fieldName] = reasonText
+				end
+				return
+			end
+
+			if istable(targetSpec.values) then
+				disabledOptionsByField[fieldName] = disabledOptionsByField[fieldName] or {}
+				for _, valName in ipairs(targetSpec.values) do
+					local dataIdx = resolveOptionDataIndex(entClass, fieldName, valName)
+					if dataIdx ~= nil and not disabledOptionsByField[fieldName][dataIdx] then
+						disabledOptionsByField[fieldName][dataIdx] = reasonText
+					end
+				end
+			end
+
+			if targetSpec.fallback ~= nil and fallbackByField[fieldName] == nil then
+				fallbackByField[fieldName] = targetSpec.fallback
+			end
+		end
+
+		for _, rule in ipairs(rules) do
+			if rule.type == "forbid" then
+				local whenSpec = rule.when
+				local targetSpec = rule.target
+				if istable(whenSpec) and istable(targetSpec) and whenSpec.field then
+					if valueMatchesSpec(getCurrentValue(whenSpec.field), whenSpec, getCurrentValue) then
+						local reason = translateConflictReason(rule.reason, whenSpec.field)
+						applyForbid(targetSpec, reason)
+					end
+				end
+			elseif rule.type == "mutex" then
+				local aSpec = rule.a
+				local bSpec = rule.b
+				if istable(aSpec) and istable(bSpec) and aSpec.field and bSpec.field then
+					local aActive = valueMatchesSpec(getCurrentValue(aSpec.field), aSpec, getCurrentValue)
+					local bActive = valueMatchesSpec(getCurrentValue(bSpec.field), bSpec, getCurrentValue)
+
+					if aActive and bActive then
+						if changedField == bSpec.field then
+							applyForbid(aSpec, translateConflictReason(rule.reasonA or rule.reason, bSpec.field))
+						else
+							applyForbid(bSpec, translateConflictReason(rule.reasonB or rule.reason, aSpec.field))
+						end
+					elseif aActive then
+						applyForbid(bSpec, translateConflictReason(rule.reasonB or rule.reason, aSpec.field))
+					elseif bActive then
+						applyForbid(aSpec, translateConflictReason(rule.reasonA or rule.reason, bSpec.field))
+					end
+				end
+			end
+		end
+
+		for fieldName, panel in pairs(optionsPanelsRegistry) do
+			if not IsValid(panel) then continue end
+			if panel.SetDisabledOptions then
+				panel:SetDisabledOptions(disabledOptionsByField[fieldName])
+			end
+			if panel.SetFieldDisabled then
+				local fieldReason = disabledFields[fieldName]
+				panel:SetFieldDisabled(fieldReason ~= nil, fieldReason)
+			end
+		end
+
+		local anyChanged = false
+		for fieldName, disabledMap in pairs(disabledOptionsByField) do
+			local panel = optionsPanelsRegistry[fieldName]
+			if not IsValid(panel) or not panel.GetFirstEnabledData or disabledFields[fieldName] then continue end
+
+			local curVal = currentSettings.options[fieldName]
+			local curData = resolveOptionDataIndex(entClass, fieldName, curVal)
+			if curData ~= nil and disabledMap[curData] then
+				local preferred = {}
+				if fallbackByField[fieldName] ~= nil then
+					preferred[#preferred + 1] = resolveOptionDataIndex(entClass, fieldName, fallbackByField[fieldName])
+				end
+				preferred[#preferred + 1] = resolveOptionDataIndex(entClass, fieldName, "None")
+				preferred[#preferred + 1] = resolveOptionDataIndex(entClass, fieldName, "Empty")
+				preferred[#preferred + 1] = resolveOptionDataIndex(entClass, fieldName, "Random")
+
+				local nextData = panel:GetFirstEnabledData(preferred)
+				if nextData ~= nil and nextData ~= curData then
+					panel:SetValue(nextData)
+					anyChanged = true
+				end
+			end
+		end
+
+		if not anyChanged then break end
+	end
+
+	isEvaluatingConflicts = false
+end
+
 local function updateListSettingsDecorator(name, callback)
 	return function(self, index, value, data)
 		if isAllDraw and callback then callback(self, optionsPanelsRegistry) end
@@ -144,6 +323,7 @@ local function updateListSettingsDecorator(name, callback)
 		local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][name]
 		if mapping and mapping.list_elements_indexed then mappedValue = mapping.list_elements_indexed[data] end
 		currentSettings.options[name] = mappedValue or data
+		if isAllDraw and not isPopulatingValues then evaluateConflicts(name) end
 	end
 end
 
@@ -167,6 +347,7 @@ local function updateCheckboxSettingsDecorator(name, callback)
 		if isAllDraw and callback then callback(self, optionsPanelsRegistry) end
 
 		currentSettings.options[name] = value 
+		if isAllDraw and not isPopulatingValues then evaluateConflicts(name) end
 	end
 end
 
@@ -181,6 +362,7 @@ local function updateSliderSettingsDecorator(name, callback)
 	return function(self, value)
 		if isAllDraw and callback then callback(self, optionsPanelsRegistry) end
 		currentSettings.options[name] = value
+		if isAllDraw and not isPopulatingValues then evaluateConflicts(name) end
 	end
 end
 
@@ -313,6 +495,7 @@ local function drawSections(sections)
 	-- Some trains rely on this (e.g. Ezh3 RU1)
 	optionsPanelsRegistry.WagNum = panelRegistry.wagonCount
 	isAllDraw = true
+	isPopulatingValues = true
 	-- Second pass: create and call all of callbacks, select values and of that shit
 	for name, setting in pairs(optionsPanelsRegistry) do
 		if name == "SpawnMode" or name == "WagNum" then continue end
@@ -336,11 +519,14 @@ local function drawSections(sections)
 
 		setting:SetValue(default_value)
 	end
+	isPopulatingValues = false
+	evaluateConflicts(nil)
 end
 
 local function applyPresetFactory(presetName)
 	return function()
 		local preset_table = utils.preset.presets[currentSettings.entityClass][presetName]
+		isPopulatingValues = true
 		for option_name, option_value in pairs(preset_table.options) do
 			local option_panel = optionsPanelsRegistry[option_name]
 			if option_panel then
@@ -366,6 +552,8 @@ local function applyPresetFactory(presetName)
 				end
 			end
 		end
+		isPopulatingValues = false
+		evaluateConflicts(nil)
 
 		notification.AddLegacy(Metrostroi.GetPhrase("Spawner.PresetApplied"), NOTIFY_HINT, 2)
 	end

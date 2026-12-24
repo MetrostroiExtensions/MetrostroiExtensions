@@ -32,6 +32,24 @@ local function getGlowData(wagon)
 end
 
 function RECIPE:Inject(ent, entclass)
+    for _, lamp_data in pairs(MEL.RecipeSpecific.SalonLampList or {}) do
+        if istable(lamp_data.head) then
+            MEL.AddToModelPrecacheTable(lamp_data.head.model)
+            if istable(lamp_data.head.glow) then
+                MEL.AddToModelPrecacheTable(lamp_data.head.glow.model)
+                MEL.AddToModelPrecacheTable(lamp_data.head.glow.model_emergency)
+            end
+        end
+
+        if istable(lamp_data.int) then
+            MEL.AddToModelPrecacheTable(lamp_data.int.model)
+            if istable(lamp_data.int.glow) then
+                MEL.AddToModelPrecacheTable(lamp_data.int.glow.model)
+                MEL.AddToModelPrecacheTable(lamp_data.int.glow.model_emergency)
+            end
+        end
+    end
+
     -- remove default lamps
     MEL.DeleteClientProp(ent, "lamps1")
     MEL.DeleteClientProp(ent, "lamps2")

@@ -15,6 +15,7 @@
 MEL.ClientPropsToReload = {} -- client props, injected with Metrostroi Extensions, that needs to be reloaded on spawner update
 -- (key: entity class, value: table with key as field name and table with props as value)
 MEL.RandomFields = {} -- all fields, that marked as random (first value is list eq. random) (key: entity class, value: {field_name, amount_of_entries})
+MEL.SpawnerConflicts = MEL.SpawnerConflicts or {} -- conflict/mutual-exclusion rules per spawner entity class
 local SpawnerC = include("metrostroi/extensions/constants/spawner.lua")
 local function getSpawnerEntclass(ent_or_entclass)
     local ent_class = MEL.GetEntclass(ent_or_entclass)
@@ -121,12 +122,61 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
     --     end
     -- end
 
+    local also_base = field_data.AlsoBase
+    field_data.AlsoBase = nil
+
     if old_pos then
         table.insert(spawner, old_pos, field_data)
     elseif pos then
         table.insert(spawner, pos, field_data)
     else
         table.insert(spawner, field_data)
+    end
+
+    if also_base then
+        local base_class = MEL.GetEntclass(ent_or_entclass)
+        if base_class ~= ent_class then
+            local base_table = MEL.EntTables[base_class]
+            local base_spawner = base_table and base_table.Spawner
+            if base_spawner then
+                local base_old_pos = nil
+                local spawn_mode_pos = nil
+                for i, existing_field in pairs(base_spawner) do
+                    if istable(existing_field) and isnumber(i) then
+                        local normalized = MEL.Helpers.SpawnerEnsureNamedFormat(existing_field)
+                        if normalized.Name == field_data.Name then
+                            base_old_pos = i
+                            table.remove(base_spawner, i)
+                            break
+                        end
+                    end
+                end
+                for i, existing_field in pairs(base_spawner) do
+                    if istable(existing_field) and isnumber(i) then
+                        local normalized = MEL.Helpers.SpawnerEnsureNamedFormat(existing_field)
+                        if normalized.Name == "SpawnMode" then
+                            spawn_mode_pos = i
+                            break
+                        end
+                    end
+                end
+                local base_field = table.Copy(field_data)
+                -- Also populate positional indices so default train_spawner recognizes it too
+                if base_field.Name and base_field[1] == nil then
+                    base_field[1] = base_field.Name
+                    base_field[2] = base_field.Translation or base_field.Name
+                    base_field[3] = base_field.Type
+                    base_field[4] = base_field.Elements
+                end
+                if base_old_pos then
+                    table.insert(base_spawner, base_old_pos, base_field)
+                elseif spawn_mode_pos then
+                    table.insert(base_spawner, spawn_mode_pos, base_field)
+                else
+                    table.insert(base_spawner, base_field)
+                end
+            end
+        end
     end
 end
 
@@ -161,6 +211,7 @@ function MEL.GetMappingValue(ent_or_entclass, field_name, element)
     end
 
     -- try to find index of it, if it non-existent in our SpawnerFieldMappings cache
+    MEL.SpawnerFieldMappings[ent_class] = MEL.SpawnerFieldMappings[ent_class] or {}
     for field_i, field in pairs(ent_table.Spawner) do
         field = MEL.Helpers.SpawnerEnsureNamedFormat(field)
         if istable(field) and isstring(field.Name) and field.Name == field_name and field.Type == SpawnerC.TYPE_LIST then
@@ -174,11 +225,11 @@ function MEL.GetMappingValue(ent_or_entclass, field_name, element)
 
             if istable(field.Elements) then
                 local list_i = MEL.Helpers.getListElementIndex(field, element)
-                if list_i == nil then
-                    print(element)
+                if list_i ~= nil then
+                    MEL.SpawnerFieldMappings[ent_class][field_name].list_elements[element] = list_i
+                    MEL.SpawnerFieldMappings[ent_class][field_name].list_elements_indexed[list_i] = element
+                    return list_i
                 end
-                MEL.SpawnerFieldMappings[ent_class][field_name].list_elements[element] = list_i
-                MEL.SpawnerFieldMappings[ent_class][field_name].list_elements_indexed[list_i] = element
             end
         end
     end
@@ -230,4 +281,25 @@ function MEL.GetSelectedSpawnerName(ent, field_name)
 
     local value = MEL.GetRealSpawnerValue(ent, field_name)
     return mappings[value] -- this could be nil, but it shouldn't lol
+end
+
+function MEL.AddSpawnerConflict(ent_or_entclass, rule)
+    if not ent_or_entclass then
+        MEL._LogError("please provide ent_or_entclass in AddSpawnerConflict")
+        return
+    end
+
+    if not istable(rule) then
+        MEL._LogError("please provide rule table in AddSpawnerConflict")
+        return
+    end
+
+    local ent_class = getSpawnerEntclass(ent_or_entclass)
+    if not MEL.SpawnerConflicts[ent_class] then MEL.SpawnerConflicts[ent_class] = {} end
+    table.insert(MEL.SpawnerConflicts[ent_class], rule)
+end
+
+function MEL.GetSpawnerConflicts(ent_or_entclass)
+    local ent_class = getSpawnerEntclass(ent_or_entclass)
+    return MEL.SpawnerConflicts[ent_class]
 end

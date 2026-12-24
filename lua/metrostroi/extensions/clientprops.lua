@@ -26,6 +26,7 @@ MEL.DecoratorCache = {} -- table with cached values like angles and vectors for 
 -- (key: ent_class, value: (key: decorator name, (key: key, value: cached value)))
 MEL.ModelPrecacheTable = {} -- table with model paths to precache
 function MEL.AddToModelPrecacheTable(model)
+    if not isstring(model) or model == "" then return end
     if not MEL.ModelPrecacheTable[model] then MEL.ModelPrecacheTable[model] = model end
 end
 

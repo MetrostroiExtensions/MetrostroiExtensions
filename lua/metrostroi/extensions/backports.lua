@@ -231,7 +231,7 @@ local function addMakeSpriteTexture()
             Metrostroi.SpriteCache1[path] = CreateMaterial(path .. ":sprite", "Sprite", matSprite)
             return Metrostroi.SpriteCache1[path]
         else
-            if Metrostroi.SpriteCache1[path] then return Metrostroi.SpriteCache1[path] end
+            if Metrostroi.SpriteCache2[path] then return Metrostroi.SpriteCache2[path] end
             matUnlit["$basetexture"] = path
             Metrostroi.SpriteCache2[path] = CreateMaterial(path .. ":spriteug", "UnlitGeneric", matUnlit)
             return Metrostroi.SpriteCache2[path]
