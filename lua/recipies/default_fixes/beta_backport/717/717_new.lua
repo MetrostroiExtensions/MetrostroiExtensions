@@ -818,8 +818,8 @@ function RECIPE:Inject(ent)
                 }
             }
 
+            table.insert(ent.ButtonMapCopy["Block2_1"].buttons, table.Copy(LampLEKK))
             table.insert(ent.ButtonMap["Block2_1"].buttons, LampLEKK)
-            table.insert(ent.ButtonMapCopy["Block2_1"].buttons, LampLEKK)
             local VKSTToggle = {
                 ID = "VKSTToggle",
                 x = 28,
