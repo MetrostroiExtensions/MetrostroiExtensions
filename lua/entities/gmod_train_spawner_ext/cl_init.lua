@@ -148,7 +148,7 @@ local function translateConflictReason(reason, sourceField)
 	end
 
 	local opt = sourceField and optionsRegistry[sourceField]
-	local fieldTitle = opt and opt.Translation or sourceField or ""
+	local fieldTitle = opt and MEL.Language.GetSpawnerFieldName(currentSettings.entityClass, opt) or sourceField or ""
 	local prefix = Metrostroi.GetPhrase("Spawner.Conflict.IncompatibleWith")
 	if not prefix or prefix == "Spawner.Conflict.IncompatibleWith" then
 		prefix = "Несовместимо с: "
@@ -178,11 +178,8 @@ local function valueMatchesSpec(currentVal, spec, getCurrentValue)
 end
 
 local function resolveOptionDataIndex(entClass, fieldName, valName)
-	local classMappings = MEL.SpawnerFieldMappings and MEL.SpawnerFieldMappings[entClass]
-	local mapping = classMappings and classMappings[fieldName]
-	if mapping and mapping.list_elements and mapping.list_elements[valName] ~= nil then
-		return mapping.list_elements[valName]
-	end
+	local index = MEL.GetSpawnerElementIndex(entClass, fieldName, valName)
+	if index then return index end
 	local panel = optionsPanelsRegistry[fieldName]
 	if panel and panel.OptionByData and panel.OptionByData[valName] ~= nil then
 		return valName
@@ -247,11 +244,9 @@ local function evaluateConflicts(changedField)
 			if rule.type == "forbid" then
 				local whenSpec = rule.when
 				local targetSpec = rule.target
-				if istable(whenSpec) and istable(targetSpec) and whenSpec.field then
-					if valueMatchesSpec(getCurrentValue(whenSpec.field), whenSpec, getCurrentValue) then
-						local reason = translateConflictReason(rule.reason, whenSpec.field)
-						applyForbid(targetSpec, reason)
-					end
+				if istable(whenSpec) and istable(targetSpec) and whenSpec.field
+					and valueMatchesSpec(getCurrentValue(whenSpec.field), whenSpec, getCurrentValue) then
+					applyForbid(targetSpec, translateConflictReason(rule.reason, whenSpec.field))
 				end
 			elseif rule.type == "mutex" then
 				local aSpec = rule.a
@@ -319,9 +314,7 @@ end
 local function updateListSettingsDecorator(name, callback)
 	return function(self, index, value, data)
 		if isAllDraw and callback then callback(self, optionsPanelsRegistry) end
-		local mappedValue = nil
-		local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][name]
-		if mapping and mapping.list_elements_indexed then mappedValue = mapping.list_elements_indexed[data] end
+		local mappedValue = MEL.GetSpawnerElementID(currentSettings.entityClass, name, data)
 		currentSettings.options[name] = mappedValue or data
 		if isAllDraw and not isPopulatingValues then evaluateConflicts(name) end
 	end
@@ -334,26 +327,26 @@ local function createList(option)
 	if not istable(elements) or #elements == 0 and table.Count(elements) == 0 then return end
 	local setting = panelRegistry.layout:Add(ListOption)
 	setting.ComboBox.OnSelect = updateListSettingsDecorator(option.Name, option.ChangeCallback)
-	setting:SetText(option.Translation)
-	for i, value in pairs(elements) do
+	setting:SetText(MEL.Language.GetSpawnerFieldName(currentSettings.entityClass, option))
+	for i in pairs(elements) do
 		if not setting.FirstId then setting.FirstId = i end
-		setting:AddChoice(value, i)
+		setting:AddChoice(MEL.Language.GetSpawnerElementName(currentSettings.entityClass, option, i, elements), i)
 	end
 	return setting
 end
 
 local function updateCheckboxSettingsDecorator(name, callback)
-	return function(self, value) 
+	return function(self, value)
 		if isAllDraw and callback then callback(self, optionsPanelsRegistry) end
 
-		currentSettings.options[name] = value 
+		currentSettings.options[name] = value
 		if isAllDraw and not isPopulatingValues then evaluateConflicts(name) end
 	end
 end
 
 local function createCheckbox(option)
 	local setting = panelRegistry.layout:Add(CheckboxOption)
-	setting:SetText(option.Translation)
+	setting:SetText(MEL.Language.GetSpawnerFieldName(currentSettings.entityClass, option))
 	setting.CheckBox.OnChange = updateCheckboxSettingsDecorator(option.Name, option.ChangeCallback)
 	return setting
 end
@@ -368,7 +361,7 @@ end
 
 local function createSlider(option)
 	local setting = panelRegistry.layout:Add(SliderOption)
-	setting:SetText(option.Translation)
+	setting:SetText(MEL.Language.GetSpawnerFieldName(currentSettings.entityClass, option))
 	setting:SetDecimals(option.Decimals)
 	setting:SetMin(option.Min)
 	setting:SetMax(option.Max)
@@ -412,15 +405,16 @@ local function drawOptions(options)
 			panelRegistry.spawnMode:Clear()
 			-- just in case
 			optionsPanelsRegistry.SpawnMode = panelRegistry.spawnMode
-			for i, value in pairs(option.Elements) do
-				panelRegistry.spawnMode:AddChoice(value, i)
+			local elements = option.Elements
+			if isfunction(elements) then elements = elements() end
+			for i in pairs(elements or {}) do
+				panelRegistry.spawnMode:AddChoice(MEL.Language.GetSpawnerElementName(currentSettings.entityClass, option, i, elements), i)
 			end
 
-			-- FIXME: forgive me god wtf is this shit lol
-			local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][option.Name]
-			local valueID = mapping and mapping.list_elements[currentSettings.options[option.Name]] or nil
-			panelRegistry.spawnMode:ChooseOptionID(valueID or option.Default or 1)
+			local saved = currentSettings.options[option.Name]
+			local valueID = MEL.GetSpawnerElementIndex(currentSettings.entityClass, option.Name, saved)
 			panelRegistry.spawnMode.OnSelect = updateListSettingsDecorator(option.Name)
+			panelRegistry.spawnMode:ChooseOptionID(valueID or (isnumber(saved) and saved) or option.Default or 1)
 			continue
 		end
 
@@ -442,14 +436,7 @@ local function drawOptions(options)
 end
 
 local function getSectionTranslation(sectionName)
-	local sectionNameFormated = Format("Entities.%s.Spawner.Section.%s", currentSettings.entityClass, sectionName)
-	local langName = Metrostroi.GetPhrase(sectionNameFormated)
-	if langName == sectionNameFormated then
-		sectionNameFormated = Format("Spawner.Section.%s", sectionName)
-		langName = Metrostroi.GetPhrase(sectionNameFormated)
-	end
-	
-	return langName == sectionNameFormated and sectionName or langName
+	return MEL.Language.GetSectionName(currentSettings.entityClass, sectionName)
 end
 
 local function drawSubsections(subsections)
@@ -507,8 +494,7 @@ local function drawSections(sections)
 		local default_value = nil
 		-- remember that we can deal with boolean values. so if we can't really use one-liner here
 		if currentSettings.options[name] ~= nil then
-			local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][name]
-			default_value = mapping and mapping.list_elements[currentSettings.options[name]] or currentSettings.options[name]
+			default_value = MEL.GetSpawnerElementIndex(currentSettings.entityClass, name, currentSettings.options[name]) or currentSettings.options[name]
 		elseif option.Default ~= nil then
 			default_value = option.Default
 		elseif setting.FirstId then
@@ -531,8 +517,7 @@ local function applyPresetFactory(presetName)
 			local option_panel = optionsPanelsRegistry[option_name]
 			if option_panel then
 				local panel_name = option_panel:GetName()
-				local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][option_name]
-				local mapping_value = mapping and mapping.list_elements[option_value] or nil
+				local mapping_value = MEL.GetSpawnerElementIndex(currentSettings.entityClass, option_name, option_value)
 				local discovered_value = nil
 				if panel_name == "ExtSpawnerCheckboxOption" or panel_name == "ExtSpawnerSliderOption" then
 					discovered_value = option_value
@@ -611,13 +596,15 @@ local function updateWagonCountSliderRange(numSlider)
 end
 
 local function entityTypeCallback(self, index, value)
-	if currentSettings.entityClass then saveLatestSettings() end
+	local sameTrain = currentSettings.entityClass == self:GetOptionData(index)
+	if currentSettings.entityClass and not sameTrain then saveLatestSettings() end
 	currentSettings.entityClass = self:GetOptionData(index)
 	panelRegistry.rootFrame:SetCookie("lastEntityType", currentSettings.entityClass)
-	currentSettings.options = {}
-	-- try to load saved settings
-	local savedSettings = utils.preset.loadLatest(currentSettings.entityClass)
-	if savedSettings then currentSettings = savedSettings end
+	if not sameTrain then
+		currentSettings.options = {}
+		local savedSettings = utils.preset.loadLatest(currentSettings.entityClass)
+		if savedSettings then currentSettings = savedSettings end
+	end
 	updateWagonCountSliderRange(panelRegistry.wagonCount)
 	-- if this is custom entity we should use spawnmenu image of original entity
 	local image = string.format("vgui/entities/%s", currentSettings.entityClass)
@@ -627,13 +614,16 @@ local function entityTypeCallback(self, index, value)
 
 	drawPresets()
 
-	local spawner = MEL.getEntTable(currentSettings.entityClass).Spawner
+	local spawner = MEL.GetSpawner(MEL.getEntTable(currentSettings.entityClass))
 	local sections = aggregateBySection(utils.convertToNamedFormat(spawner))
 	drawSections(sections)
 	-- FIXME: really weird hack here...
 	-- do not even ask why that works and why IconLayout doesn't want to work right without this
 	panelRegistry.rootFrame:SetTall(panelRegistry.rootFrame:GetTall() - 1)
-	timer.Simple(0, function() panelRegistry.rootFrame:SetTall(panelRegistry.rootFrame:GetTall() + 1) end)
+	local frame = panelRegistry.rootFrame
+	timer.Simple(0, function()
+		if IsValid(frame) then frame:SetTall(frame:GetTall() + 1) end
+	end)
 end
 
 local function drawSidebar(frame)
@@ -730,12 +720,7 @@ local function spawn()
 	settings.AutoCouple = true
 	settings.wagonCount = math.Round(panelRegistry.wagonCount:GetValue(), 0)
 	for name, value in pairs(settings.options) do
-		local mapping = MEL.SpawnerFieldMappings[currentSettings.entityClass][name]
-		if mapping and mapping.list_elements[value] then
-			settings.options[name] = mapping.list_elements[value]
-		else
-			settings.options[name] = value
-		end
+		settings.options[name] = MEL.GetSpawnerElementIndex(currentSettings.entityClass, name, value) or value
 	end
 
 	-- needed for Metrostroi Advanced
@@ -788,7 +773,7 @@ local function draw(frame)
 	local entityTypeIndex = entityTypesIndexes[lastEntityType] or 1
 	-- FIXME: if we call this in same tick, max amount of options that we can have would be limited to amount of options on first draw.. wtf
 	timer.Simple(0, function()
-		if IsValid(panelRegistry.entityTypeComboBox) and panelRegistry.entityTypeComboBox:GetOptionText(entityTypeIndex) then
+		if IsValid(frame) and IsValid(panelRegistry.entityTypeComboBox) and panelRegistry.entityTypeComboBox:GetOptionText(entityTypeIndex) then
 			panelRegistry.entityTypeComboBox:ChooseOptionID(entityTypeIndex)
 		end
 	end)
@@ -827,6 +812,20 @@ local function createRootFrame()
 	end
 end
 
+local function refreshOpenSpawner()
+	local frame = panelRegistry.rootFrame
+	if not IsValid(frame) then return end
+	local x, y = frame:GetPos()
+	frame:Remove()
+	panelRegistry = {}
+	createRootFrame()
+	panelRegistry.rootFrame:SetPos(x, y)
+end
+
+hook.Add("MEL.LanguageChanged", "MEL.Spawner", refreshOpenSpawner)
+hook.Add("MEL.SpawnerChanged", "MEL.Spawner", function(class)
+	if not class or class == currentSettings.entityClass then refreshOpenSpawner() end
+end)
 net.Receive("MetrostroiTrainSpawner", createRootFrame)
 net.Receive("MetrostroiMaxWagons", function()
 	updateWagonCountSliderRange(panelRegistry.wagonCount)

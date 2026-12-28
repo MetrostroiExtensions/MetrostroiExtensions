@@ -14,7 +14,6 @@
 -- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 if SERVER then
     AddCSLuaFile()
-    AddCSLuaFile("metrostroi/extensions/constants/language_id.lua")
     AddCSLuaFile("metrostroi/extensions/constants/spawner.lua")
 end
 
@@ -380,7 +379,7 @@ local function getEntTables()
             table.insert(MEL.MetrostroiClasses, entclass)
             local ent_table = scripted_ents.GetStored(entclass).t
             ent_table.entclass = entclass -- add entclass for convience
-            ent_table.spawner = ent_table.Spawner -- add spawner for convience
+            ent_table.spawner = MEL.GetSpawner(ent_table)
             saveClientRecipeDefaults(entclass, ent_table)
             MEL.EntTables[entclass] = ent_table
         end
@@ -632,7 +631,20 @@ local function injectFunction(key, tbl)
     end
 end
 
+local function finishSpawnerChanges()
+    MEL._LoadHelpers()
+    MEL.BuildingSpawner = false
+    if CLIENT then MEL.Language.RefreshTrains() end
+end
+
 local function inject(isBackports)
+    MEL.BuildingSpawner = true
+    if CLIENT then
+        for _, class in ipairs(MEL.TrainClasses) do
+            local ent = MEL.EntTables[class]
+            ent.Spawner = MEL.GetSpawner(ent)
+        end
+    end
     local start_time = SysTime()
     MEL._LogInfo(Format("injecting recipies (isBackports: %s)...", isBackports and "yes" or "no"))
     MEL._LoadHelpers()
@@ -666,6 +678,7 @@ local function inject(isBackports)
     if isBackports then table.sort(MEL.InjectStack, function(a, b) return (a.BackportPriority or 9999) < (b.BackportPriority or 9999) end) end
     for _, recipe in pairs(MEL.InjectStack) do
         if isBackports and not recipe.BackportPriority then -- we do this cause all backports recipies will be in start of table
+            finishSpawnerChanges()
             return
         end
 
@@ -810,16 +823,12 @@ local function inject(isBackports)
         end
     end
 
-    MEL._LoadHelpers()
-    -- -- helper inject to reload all animations
-    if CLIENT then Metrostroi.LoadLanguage(Metrostroi.ChoosedLang) end
+    finishSpawnerChanges()
     MEL.FirstTimeInject = false
     MEL._LogInfo(Format("injected recipies in %f seconds", SysTime() - start_time))
 end
 
--- we want to do this as soon as possible, so we would save old element values from original Metrostroi
-MEL._populateSpawnerFieldMappings()
-MEL.ReplaceLoadLanguage()
+if CLIENT then MEL.Language.Install() end
 discoverRecipies()
 -- injection logic
 hook.Add("InitPostEntity", "MetrostroiExtensionsLibInject", function()

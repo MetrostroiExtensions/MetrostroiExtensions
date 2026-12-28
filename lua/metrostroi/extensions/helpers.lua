@@ -148,48 +148,63 @@ function MEL.BodygroupLookup(model)
     return transformed
 end
 
-function MEL._populateSpawnerFieldMappings()
-    for _, train_class in pairs(MEL.TrainClasses) do
-        local ent_table = MEL.getEntTable(train_class)
-        if not ent_table.Spawner then continue end
-        local previous_mappings = MEL.SpawnerFieldMappings[train_class] or {}
-        local current_mappings = {}
-        MEL.SpawnerFieldMappings[train_class] = current_mappings
-        for field_i, field in pairs(ent_table.Spawner) do
-            field = MEL.Helpers.SpawnerEnsureNamedFormat(field)
-            if istable(field) and isstring(field.Name) then
-                local field_name = field.Name
-                local previous_mapping = previous_mappings[field_name]
-                local field_mapping = {
-                    index = field_i,
-                    list_elements = previous_mapping and table.Copy(previous_mapping.list_elements) or {},
-                    list_elements_indexed = previous_mapping and table.Copy(previous_mapping.list_elements_indexed) or {}
-                }
-                current_mappings[field_name] = field_mapping
+-- The stock client menu reads ENT.Spawner. Its translated view is disposable.
+MEL.SpawnerSources = MEL.SpawnerSources or setmetatable({}, {__mode = "k"})
+function MEL.GetSpawner(ent)
+    local spawner = ent and ent.Spawner
+    return MEL.SpawnerSources[spawner] or spawner
+end
 
-                if field.Type == SpawnerC.TYPE_LIST and istable(field.Elements) then
-                    for list_i, name in pairs(field.Elements) do
-                        if not field_mapping.list_elements[name] then field_mapping.list_elements[name] = list_i end
-                        if not field_mapping.list_elements_indexed[list_i] then field_mapping.list_elements_indexed[list_i] = name end
-                    end
+function MEL.RebuildSpawnerMappings(class)
+    local mappings = {}
+    MEL.SpawnerFieldMappings[class] = mappings
+    for index, raw in pairs(MEL.GetSpawner(MEL.getEntTable(class)) or {}) do
+        local field = MEL.Helpers.SpawnerEnsureNamedFormat(raw)
+        if isnumber(index) and istable(field) and isstring(field.Name) then
+            local mapping = {index = index, list_elements = {}, list_elements_indexed = {}}
+            mappings[field.Name] = mapping
+            if field.Type == SpawnerC.TYPE_LIST and istable(field.Elements) then
+                for i, id in pairs(field.Elements) do
+                    mapping.list_elements[id] = mapping.list_elements[id] or i
+                    mapping.list_elements_indexed[i] = id
                 end
             end
         end
     end
+    return mappings
+end
+
+-- These lookups take the exact spawner class (including _custom).
+local function getFieldMapping(class, name)
+    local mappings = MEL.SpawnerFieldMappings[class] or MEL.RebuildSpawnerMappings(class)
+    return mappings[name]
+end
+
+function MEL.GetSpawnerElementIndex(class, name, id)
+    local mapping = getFieldMapping(class, name)
+    return mapping and mapping.list_elements[id]
+end
+
+function MEL.GetSpawnerElementID(class, name, index)
+    local mapping = getFieldMapping(class, name)
+    return mapping and mapping.list_elements_indexed[index]
+end
+
+function MEL._populateSpawnerFieldMappings()
+    MEL.SpawnerFieldMappings = {}
+    for _, class in ipairs(MEL.TrainClasses) do MEL.RebuildSpawnerMappings(class) end
 end
 
 local function populateButtonmapButtonMappings()
     if SERVER then return end
     for _, train_class in pairs(MEL.TrainClasses) do
         local ent_table = MEL.EntTables[train_class]
-        if not ent_table.ButtonMap then continue end
         MEL.ButtonmapButtonMappings[train_class] = {}
-        for buttonmap_name, buttonmap in pairs(ent_table.ButtonMap) do
-            if not buttonmap.buttons then continue end
-            for i, button in pairs(buttonmap.buttons) do
-                if not istable(button) or not button.ID then continue end
-                if not MEL.ButtonmapButtonMappings[train_class][buttonmap_name] then MEL.ButtonmapButtonMappings[train_class][buttonmap_name] = {} end
-                MEL.ButtonmapButtonMappings[train_class][buttonmap_name][button.ID] = i
+        for buttonmap_name, buttonmap in pairs(ent_table.ButtonMap or {}) do
+            local buttons = {}
+            MEL.ButtonmapButtonMappings[train_class][buttonmap_name] = buttons
+            for i, button in pairs(buttonmap.buttons or {}) do
+                if istable(button) and button.ID then buttons[button.ID] = i end
             end
         end
     end
@@ -199,9 +214,8 @@ local function populateSyncTableHashed()
     if CLIENT then return end
     for _, train_class in pairs(MEL.TrainClasses) do
         local ent_table = MEL.EntTables[train_class]
-        if not ent_table.SyncTable then continue end
         MEL.SyncTableHashed[train_class] = {}
-        for _, sync_key in pairs(ent_table.SyncTable) do
+        for _, sync_key in pairs(ent_table.SyncTable or {}) do
             MEL.SyncTableHashed[train_class][sync_key] = true
         end
     end

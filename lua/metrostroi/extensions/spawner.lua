@@ -28,7 +28,7 @@ end
 function MEL.FindSpawnerField(ent_or_entclass, field_name)
     local ent_class = MEL.GetEntclass(ent_or_entclass)
     local ent_table = MEL.EntTables[ent_class]
-    local spawner = ent_table and ent_table.Spawner
+    local spawner = MEL.GetSpawner(ent_table)
     if not spawner then return end
     local mapping = MEL.SpawnerFieldMappings[ent_class] and MEL.SpawnerFieldMappings[ent_class][field_name]
     if mapping then
@@ -71,6 +71,17 @@ function MEL.MarkClientPropForReload(ent_or_entclass, clientprop_name_or_names, 
     end
 end
 
+local function spawnerChanged(class)
+    -- Batch recipe changes. A lookup inside Inject can rebuild this class lazily.
+    MEL.SpawnerFieldMappings[class] = nil
+    if MEL.BuildingSpawner then return end
+    MEL.RebuildSpawnerMappings(class)
+    if CLIENT then
+        MEL.Language.RefreshEntity(class)
+        hook.Run("MEL.SpawnerChanged", class)
+    end
+end
+
 function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, overwrite, pos)
     if not ent_or_entclass then
         MEL._LogError("please provide ent_or_entclass in AddSpawnerField")
@@ -79,7 +90,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
 
     local ent_class = getSpawnerEntclass(ent_or_entclass)
     local ent_table = MEL.EntTables[ent_class]
-    local spawner = ent_table and ent_table.Spawner
+    local spawner = MEL.GetSpawner(ent_table)
     if not spawner then return end
     local old_pos = nil
     field_data = MEL.Helpers.SpawnerEnsureNamedFormat(field_data)
@@ -114,16 +125,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
         MEL.RandomFields[entclass_random][field_data.Name] = random_data
     end
 
-    -- -- FIXME: hack to cache untranslated values for new fields. We need this hack after new spawner implementation... something is broken, but i am too lazy to fix it properly
-    -- if field_data.Type == "List" and istable(field_data.Elements) then
-    --     print(field_data.Name)
-    --     for _, value in pairs(field_data.Elements) do
-    --         print(MEL.GetMappingValue(ent_or_entclass, field_data.Name, value), value)
-    --     end
-    -- end
-
     local also_base = field_data.AlsoBase
-    field_data.AlsoBase = nil
 
     if old_pos then
         table.insert(spawner, old_pos, field_data)
@@ -137,7 +139,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
         local base_class = MEL.GetEntclass(ent_or_entclass)
         if base_class ~= ent_class then
             local base_table = MEL.EntTables[base_class]
-            local base_spawner = base_table and base_table.Spawner
+            local base_spawner = MEL.GetSpawner(base_table)
             if base_spawner then
                 local base_old_pos = nil
                 local spawn_mode_pos = nil
@@ -175,19 +177,25 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
                 else
                     table.insert(base_spawner, base_field)
                 end
+                spawnerChanged(base_class)
             end
         end
     end
+    spawnerChanged(ent_class)
 end
 
 function MEL.RemoveSpawnerField(ent_or_entclass, field_name)
     local ent_class = getSpawnerEntclass(ent_or_entclass)
     local ent_table = MEL.EntTables[ent_class]
-    local spawner = ent_table and ent_table.Spawner
+    local spawner = MEL.GetSpawner(ent_table)
     if not spawner then return end
     for i, field in pairs(spawner) do
         field = MEL.Helpers.SpawnerEnsureNamedFormat(field)
-        if istable(field) and field.Name == field_name then table.remove(spawner, i) end
+        if istable(field) and field.Name == field_name then
+            table.remove(spawner, i)
+            spawnerChanged(ent_class)
+            return
+        end
     end
 end
 
@@ -203,36 +211,7 @@ function MEL.GetMappingValue(ent_or_entclass, field_name, element)
     end
 
     local ent_class = getSpawnerEntclass(ent_or_entclass)
-    if MEL.SpawnerFieldMappings[ent_class] and MEL.SpawnerFieldMappings[ent_class][field_name] and MEL.SpawnerFieldMappings[ent_class][field_name].list_elements[element] then return MEL.SpawnerFieldMappings[ent_class][field_name].list_elements[element] end
-    local ent_table = MEL.getEntTable(ent_class)
-    if not ent_table or not ent_table.Spawner then
-        MEL._LogError(Format("Spawner for %s is nil. Please check whenever you provided correct ent_or_entclass", ent_class))
-        return
-    end
-
-    -- try to find index of it, if it non-existent in our SpawnerFieldMappings cache
-    MEL.SpawnerFieldMappings[ent_class] = MEL.SpawnerFieldMappings[ent_class] or {}
-    for field_i, field in pairs(ent_table.Spawner) do
-        field = MEL.Helpers.SpawnerEnsureNamedFormat(field)
-        if istable(field) and isstring(field.Name) and field.Name == field_name and field.Type == SpawnerC.TYPE_LIST then
-            if not MEL.SpawnerFieldMappings[ent_class][field_name] then
-                MEL.SpawnerFieldMappings[ent_class][field_name] = {
-                    index = field_i,
-                    list_elements = {},
-                    list_elements_indexed = {}
-                }
-            end
-
-            if istable(field.Elements) then
-                local list_i = MEL.Helpers.getListElementIndex(field, element)
-                if list_i ~= nil then
-                    MEL.SpawnerFieldMappings[ent_class][field_name].list_elements[element] = list_i
-                    MEL.SpawnerFieldMappings[ent_class][field_name].list_elements_indexed[list_i] = element
-                    return list_i
-                end
-            end
-        end
-    end
+    return MEL.GetSpawnerElementIndex(ent_class, field_name, element)
 end
 
 function MEL.IsRandomField(ent_or_entclass, field_name)
@@ -273,14 +252,7 @@ function MEL.GetSelectedSpawnerName(ent, field_name)
     end
 
     local ent_class = getSpawnerEntclass(ent)
-    local mappings = MEL.SpawnerFieldMappings[ent_class][field_name].list_elements_indexed
-    if not mappings then
-        MEL._LogError(Format("SpawnerFieldMapping for %s is nil. Please check whenever you provided correct ent inside GetSelectedSpawnerName", ent_class))
-        return
-    end
-
-    local value = MEL.GetRealSpawnerValue(ent, field_name)
-    return mappings[value] -- this could be nil, but it shouldn't lol
+    return MEL.GetSpawnerElementID(ent_class, field_name, MEL.GetRealSpawnerValue(ent, field_name))
 end
 
 function MEL.AddSpawnerConflict(ent_or_entclass, rule)
