@@ -1378,7 +1378,20 @@ function RECIPE:Inject(ent, entclass)
                     if not v.pos then continue end
                     local cent = wagon.ClientEnts[k]
                     if v.nohide or screenshotMode then
-                        if not IsValid(cent) then wagon:SpawnCSEnt(k, true) end
+                        if wagon.Hidden[k] or wagon.Hidden.anim[k] then
+                            if IsValid(cent) then
+                                cent:Remove()
+                                wagon.ClientEnts[k] = nil
+                            end
+                            if v.lamps then
+                                for i, l in ipairs(v.lamps) do
+                                    wagon:SetLightPower(l, false)
+                                    wagon.HiddenLamps[l] = true
+                                end
+                            end
+                        elseif not IsValid(cent) then
+                            wagon:SpawnCSEnt(k, true)
+                        end
                         continue
                     end
 
