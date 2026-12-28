@@ -883,6 +883,7 @@ end
 if CLIENT then
     net.Receive("MetrostroiExtDoReload", function(len, ply)
         MEL._LogInfo(Format("(%s) reloading recipies...", string.FormattedTime(CurTime(), "%02i:%02i:%02i")))
+        MEL.ClientPropInjectStack = {}
         restoreClientRecipeDefaults()
         MEL.ApplyBackports()
         -- clear all inject stacks

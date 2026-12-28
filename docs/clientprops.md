@@ -80,6 +80,43 @@ MEL.MarkClientPropForReload("gmod_subway_81-775", "other_clientprop", {"SomeVar1
 MEL.DeleteClientprop(ent, "some_clientprop")
 ```
 
+### MEL.InjectIntoCallback и MEL.InjectIntoModelCallback
+
+Обе функции добавляют обработчик существующему клиентпропу на клиенте.
+
+```lua
+MEL.InjectIntoCallback(ent, name, func, priority, field_name, error_on_nil)
+MEL.InjectIntoModelCallback(ent, name, func, priority, field_name, error_on_nil, do_not_precache)
+```
+
+Аргументы после `func` необязательны. Приоритеты выполняются по возрастанию.
+Отрицательные значения ставят обработчик перед оригиналом, положительные — после.
+Приоритет `0` зарезервирован для оригинала. По умолчанию используется `1`.
+При равных приоритетах сохраняется порядок регистрации. Поля спавнера и параметры
+проверки пропа и прекэша работают так же, как у функций `Update*` ниже.
+
+```lua
+MEL.InjectIntoModelCallback(ent, "Cabine", function(wagon, model)
+    if wagon:GetNW2Bool("CustomCabine") and model then
+        return string.Replace(model, ".mdl", "_custom.mdl")
+    end
+end, 2, "CustomCabine")
+
+MEL.InjectIntoCallback(ent, "Cabine", function(wagon, cent)
+    cent:SetBodygroup(2, 1)
+end, 2)
+```
+
+`callback(wagon, cent)` может остановить цепочку через `return MEL.Return`.
+В `modelcallback(wagon, model)` передаётся текущий путь, начиная с `prop.model`.
+Строка заменяет путь, а `nil` сохраняет его. Оригинальный обработчик получает
+только вагон и может изменить результат отрицательных приоритетов.
+Чтобы сразу выбрать модель и завершить цепочку, используйте `return model, MEL.Return`
+или `return MEL.Return, model`. Вместо функции можно передать строку с путём.
+
+При замене через `MEL.NewClientProp` или удалении через `MEL.DeleteClientProp`
+цепочка сбрасывается. Регистрируйте обработчики после создания пропа.
+
 ### MEL.UpdateModelCallback - замена ModelCallback
 /// admonition
     type: tip
@@ -99,6 +136,13 @@ MEL.DeleteClientprop(ent, "some_clientprop")
 * `[do_not_precache]` - не прекэшировать модель. См. [Автопрекэш моделей](clientprops.md#_2)
 
 Прекэш моделей работает только тогда, когда new_modelcallback - строка с новым путем к модели.
+
+Каждый вызов добавляет обработчик с приоритетом `1`. Последний выбранный путь
+сохраняется, если следующий обработчик вернул `nil`. Пока используются только
+`UpdateModelCallback`, оригинал вызывается лишь в отсутствие выбранного пути.
+При добавлении `InjectIntoModelCallback` оригинал выполняется на приоритете `0`.
+Не вызывайте его вручную в такой цепочке. Обработчики `UpdateModelCallback`
+по-прежнему получают только вагон.
 
 **Пример использования**:
 ```lua
@@ -121,6 +165,9 @@ end, "SomeClientpropOldModel") -- помечаем проп для авторе�
 ///
 
 `MEL.UpdateCallback(ent, clientprop_name, new_callback, [field_name], [error_on_nil])` - Обновляет `callback` существующего клиентпропа.
+
+Эквивалентна `MEL.InjectIntoCallback(ent, clientprop_name, new_callback, 1, field_name, error_on_nil)`.
+Несколько рецептов могут добавить обработчики одному пропу.
 
 *(scope: Client)*
 

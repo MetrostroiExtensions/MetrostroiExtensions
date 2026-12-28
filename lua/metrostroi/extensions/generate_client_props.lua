@@ -480,6 +480,7 @@ local function newGenerateClientProps()
             end
         end
 
+        MEL._BindClientPropCallbacks(wagon)
         for k, v in pairs(wagon.ClientProps) do
             if not v.model then continue end
             -- Metrostroi.PrecacheModels[v.model] = true
