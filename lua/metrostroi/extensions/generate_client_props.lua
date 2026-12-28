@@ -318,6 +318,7 @@ local function newGenerateClientProps()
                         end
 
                         if lconfig.var then
+                            wagon.ClientProps[lname].melAnimatedLamp = true
                             --ret=ret.."\""..lconfig.var.."\","
                             --reti = reti + 1
                             local var, animvar = lconfig.var, lname .. "_anim"
@@ -366,6 +367,7 @@ local function newGenerateClientProps()
                             }
 
                             if lconfig.var then
+                                wagon.ClientProps[lname].melAnimatedLamp = true
                                 --ret=ret.."\""..lconfig.var.."\","
                                 --reti = reti + 1
                                 local var, animvar = lconfig.var, lname .. "_anim"

@@ -294,7 +294,11 @@ function MEL._OverrideShowHide(ent)
             wagon.Hidden.mel[clientProp] = value == true
             return
         end
-        if value == true and (wagon.Hidden[clientProp] or over) then
+        -- ShowHideSmooth sets Hidden.anim even when there was no model to hide.
+        -- Treat its first show as a transition. An explicit false leaves retries
+        -- after distance culling to the regular visibility check.
+        if value == true and (wagon.Hidden[clientProp] or over or
+            (wagon.Hidden[clientProp] == nil and wagon.Hidden.anim[clientProp] == false)) then
             wagon.Hidden[clientProp] = false
             if not IsValid(wagon.ClientEnts[clientProp]) and wagon:SpawnCSEnt(clientProp) then wagon.UpdateRender = true end
             return true
@@ -327,6 +331,34 @@ function MEL.CachedDecorator(ent_or_entclass, decorator_name, getter, precision)
         if not cache[rounded_value] then cache[rounded_value] = getter(rounded_value) end
         return cache[rounded_value]
     end
+end
+
+function MEL._CreateProjectedLight(wagon, lightData, brightness)
+    local light = ProjectedTexture()
+    light:SetPos(wagon:LocalToWorld(lightData[2]))
+    light:SetAngles(wagon:LocalToWorldAngles(lightData[3]))
+    if lightData.headlight and wagon.HeadlightShadows or not lightData.headlight and wagon.OtherShadows then
+        light:SetEnableShadows((lightData.shadows or 0) > 0)
+    else
+        light:SetEnableShadows(false)
+    end
+
+    if (lightData.shadows or 0) > 0 then
+        light:SetFarZ(math.max(lightData.farz or 2048, 10))
+    else
+        light:SetFarZ(lightData.farz or 2048)
+    end
+
+    light:SetNearZ(lightData.nearz or 16)
+    if lightData.fov then light:SetFOV(lightData.fov or 120) end
+    if lightData.hfov then light:SetHorizontalFOV(lightData.hfov) end
+    if lightData.vfov then light:SetVerticalFOV(lightData.vfov or 120) end
+    light:SetOrthographic(false)
+    light:SetBrightness(brightness * (lightData.brightness or 1.25))
+    light:SetColor(lightData[4])
+    light:SetTexture(lightData.texture or "effects/flashlight001")
+    light:Update()
+    return light
 end
 
 function MEL._OverrideSetLightPower(ent)
@@ -395,36 +427,7 @@ function MEL._OverrideSetLightPower(ent)
             light:Set3D(false)
             wagon.GlowingLights[index] = light
         elseif lightData[1] == "headlight" and (not lightData.backlight or wagon.RedLights) and (not lightData.panellight or wagon.OtherLights) then
-            local light = ProjectedTexture()
-            light:SetPos(wagon:LocalToWorld(lightData[2]))
-            light:SetAngles(wagon:LocalToWorldAngles(lightData[3]))
-            --light:SetParent(wagon)
-            --light:SetLocalPos(lightData[2])
-            --light:SetLocalAngles(lightData[3])
-            -- Set parameters
-            if lightData.headlight and wagon.HeadlightShadows or not lightData.headlight and wagon.OtherShadows then
-                light:SetEnableShadows((lightData.shadows or 0) > 0)
-            else
-                light:SetEnableShadows(false)
-            end
-
-            if (lightData.shadows or 0) > 0 then
-                light:SetFarZ(math.max(lightData.farz or 2048, 10))
-            else
-                light:SetFarZ(lightData.farz or 2048)
-            end
-
-            light:SetNearZ(lightData.nearz or 16)
-            if lightData.fov then light:SetFOV(lightData.fov or 120) end
-            if lightData.hfov then light:SetHorizontalFOV(lightData.hfov) end
-            if lightData.vfov then light:SetVerticalFOV(lightData.vfov or 120) end
-            light:SetOrthographic(false)
-            -- Set Brightness
-            light:SetBrightness(brightness * (lightData.brightness or 1.25))
-            light:SetColor(lightData[4])
-            light:SetTexture(lightData.texture or "effects/flashlight001")
-            -- Turn light on
-            light:Update() --"effects/flashlight/caustics"
+            local light = MEL._CreateProjectedLight(wagon, lightData, brightness)
             wagon.GlowingLights[index] = light
         elseif lightData[1] == "dynamiclight" then
             local light = ents.CreateClientside("gmod_train_dlight")

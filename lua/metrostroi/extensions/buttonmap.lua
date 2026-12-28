@@ -160,7 +160,10 @@ function MEL._OverrideHidePanel(ent)
             if wagon.ButtonMap[kp].props then
                 for _, v in pairs(wagon.ButtonMap[kp].props) do
                     wagon.Hidden.override[v] = false
-                    wagon:ShowHide(v, true, true)
+                    -- The independent *_anim callback calls ShowHideSmooth with
+                    -- the current brightness. Don't spawn every unlit lamp first.
+                    local prop = wagon.ClientProps[v]
+                    if not (prop and prop.melAnimatedLamp) then wagon:ShowHide(v, true, true) end
                 end
             end
         end

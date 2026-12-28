@@ -26,6 +26,21 @@ local wagon = {
     SpawnCSEnt = function(self, name) self.ClientEnts[name] = {} return true end
 }
 MEL._OverrideShowHide(wagon)
+-- ShowHideSmooth can start at zero before the model has ever been spawned.
+-- On the first positive frame it clears Hidden.anim and calls ShowHide.
+wagon.SmoothHide = {lamp = 0.1}
+wagon.Hidden.anim.lamp = false
+assert(wagon:ShowHide("lamp", true) and wagon.ClientEnts.lamp)
+assert(not wagon:ShowHide("lamp", true))
+-- A failed distance check must not trigger another spawn attempt every frame.
+local spawn, attempts = wagon.SpawnCSEnt, 0
+wagon.SpawnCSEnt = function() attempts = attempts + 1 return false end
+wagon.SmoothHide.distant = 1
+wagon.Hidden.anim.distant = false
+wagon:ShowHide("distant", true)
+wagon:ShowHide("distant", true)
+assert(attempts == 1)
+wagon.SpawnCSEnt = spawn
 local prop = {
     SetLocalPos = function(self, pos) self.pos = pos end,
     SetLocalAngles = function(self, ang) self.ang = ang end
