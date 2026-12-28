@@ -21,6 +21,16 @@ Spawner.PresetManager.DeleteButton = Delete
 # schemes
 Entities.gmod_subway_81-717_mvm_custom.Spawner.SchemesType.Name = Navigation schemes
 
+# brake status indicator
+Entities.gmod_subway_81-717_mvm.Spawner.ISTEquipment.Name = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Name]
+Entities.gmod_subway_81-717_mvm.Spawner.ISTEquipment.Random = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Random]
+Entities.gmod_subway_81-717_mvm.Spawner.ISTEquipment.Present = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Present]
+Entities.gmod_subway_81-717_mvm.Spawner.ISTEquipment.Absent = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Absent]
+Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Name = IST and VKST
+Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Random = @[Common.Spawner.Random]
+Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Present = Present
+Entities.gmod_subway_81-717_mvm_custom.Spawner.ISTEquipment.Absent = Absent
+
 # salon lamps
 Entities.gmod_subway_81-717_mvm_custom.Spawner.SalonLampType.Name = Salon lamps
 Entities.gmod_subway_81-717_mvm_custom.Spawner.SalonLampType.Random = @[Common.Spawner.Random]
