@@ -479,6 +479,10 @@ local function drawSections(sections)
 		drawSubsections(subsections)
 	end
 
+	local hasOptions = next(optionsRegistry) ~= nil
+	panelRegistry.optionsScroll:SetVisible(hasOptions)
+	panelRegistry.noOptionsLabel:SetVisible(not hasOptions)
+
 	-- Some trains rely on this (e.g. Ezh3 RU1)
 	optionsPanelsRegistry.WagNum = panelRegistry.wagonCount
 	isAllDraw = true
@@ -693,11 +697,21 @@ local function drawSidebar(frame)
 end
 
 local function drawMain(frame)
-	local panel = vgui.Create("DScrollPanel", frame)
+	local panel = vgui.Create("DPanel", frame)
 	panel:SetPaintBackground(true)
 	panel:SetBackgroundColor(derma.Color("bg_color_sleep", panel))
 	panel:Dock(FILL)
-	panelRegistry.layout = vgui.Create("DIconLayout", panel)
+
+	panelRegistry.noOptionsLabel = vgui.Create("DLabel", panel)
+	panelRegistry.noOptionsLabel:Dock(FILL)
+	panelRegistry.noOptionsLabel:SetFont("Arial17")
+	panelRegistry.noOptionsLabel:SetContentAlignment(5)
+	panelRegistry.noOptionsLabel:SetText(Metrostroi.GetPhrase("Spawner.NoOptions"))
+	panelRegistry.noOptionsLabel:SetVisible(false)
+
+	panelRegistry.optionsScroll = vgui.Create("DScrollPanel", panel)
+	panelRegistry.optionsScroll:Dock(FILL)
+	panelRegistry.layout = vgui.Create("DIconLayout", panelRegistry.optionsScroll)
 	panelRegistry.layout:SetZPos(10)
 	panelRegistry.layout:Dock(FILL)
 	panelRegistry.layout:SetBorder(10)

@@ -7,6 +7,7 @@ Spawner.Presets = Presets
 Spawner.NewPreset = New preset
 Spawner.ManagePresets = Manage presets
 Spawner.PresetApplied = Preset applied
+Spawner.NoOptions = This train has no additional settings
 
 Spawner.PresetCreator.Title = New preset
 Spawner.PresetCreator.NameLabel = Preset name

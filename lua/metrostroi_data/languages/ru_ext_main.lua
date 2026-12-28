@@ -7,6 +7,7 @@ Spawner.Presets = Пресеты
 Spawner.NewPreset = Новый пресет
 Spawner.ManagePresets = Управление пресетами
 Spawner.PresetApplied = Пресет применен
+Spawner.NoOptions = У этого поезда нет дополнительных настроек
 
 Spawner.PresetCreator.Title = Новый пресет
 Spawner.PresetCreator.NameLabel = Имя пресета
