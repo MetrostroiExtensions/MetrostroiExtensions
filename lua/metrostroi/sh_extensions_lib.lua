@@ -158,7 +158,22 @@ function MEL.GetEntsByTrainType(trainType)
     return entclasses
 end
 
+local CURRENT_SCOPE
+
 function MEL.DefineRecipe(name, train_type)
+    if not CURRENT_SCOPE then
+        -- Auto Refresh can execute a recipe without loadRecipe. Its remaining
+        -- declarations need a table, but must not overwrite the live recipe.
+        local detached = {}
+        RECIPE = detached
+        timer.Simple(0, function()
+            if RECIPE == detached then RECIPE = nil end
+        end)
+        MEL._LogWarning(Format("Recipe %s loaded outside MEL. Use metrostroi_ext_reload to apply changes.", name))
+        return
+    end
+
+    local class_name
     if istable(train_type) then
         class_name = Format("%s_%s", table.concat(train_type, "-"), name)
     else
@@ -365,6 +380,7 @@ local function restoreClientRecipeDefaults()
     for ent in pairs(Metrostroi.SpawnedTrains) do
         local defaults = MEL.ClientRecipeDefaults[ent:GetClass()]
         if defaults then restore(ent, defaults) end
+        MEL._ResetClientPropVisibility(ent)
     end
 end
 
@@ -473,7 +489,8 @@ local function injectAnimationReloadHelper(entclass, entTable)
 end
 
 local function injectFieldUpdateHelper(entclass)
-    if not MEL.ClientPropsToReload[entclass] then return end
+    local rules = MEL.ClientPropHideRules[entclass]
+    if not MEL.ClientPropsToReload[entclass] and not rules then return end
     -- add helper inject to client UpdateWagonNumber & Think in order to reload all models,
     -- even if NW2 vars arrive after UpdateWagonNumber
     local entclass_inject = entclass
@@ -481,9 +498,12 @@ local function injectFieldUpdateHelper(entclass)
     if entclass == "gmod_subway_81-717_lvz_custom" then entclass_inject = "gmod_subway_81-717_lvz" end
 
     local function checkReloadProps(wagon, forceDebug)
+        MEL._RefreshClientPropVisibility(wagon, MEL.ClientPropHideRules[entclass])
+        local reload = MEL.ClientPropsToReload[entclass]
+        if not reload then return end
         wagon.MELClientPropReloadValues = wagon.MELClientPropReloadValues or {}
 
-        for key, props in pairs(MEL.ClientPropsToReload[entclass]) do
+        for key, props in pairs(reload) do
             local value = wagon:GetNW2Var(key)
             if value == nil then value = wagon:GetNW2Int(key, 1) end
             if (forceDebug and MEL.IsDebug()) or wagon.MELClientPropReloadValues[key] ~= value then
@@ -494,6 +514,12 @@ local function injectFieldUpdateHelper(entclass)
                 wagon.MELClientPropReloadValues[key] = value
             end
         end
+    end
+
+    if rules then
+        MEL.InjectIntoClientFunction(entclass_inject, "Initialize", function(wagon)
+            MEL._RefreshClientPropVisibility(wagon, MEL.ClientPropHideRules[entclass])
+        end, 1)
     end
 
     MEL.InjectIntoClientFunction(entclass_inject, "UpdateWagonNumber", function(wagon)
@@ -672,7 +698,7 @@ local function inject(isBackports)
     end
 
     for key, value in pairs(MEL.RecipeSpecific) do
-        table.sort(value, function(a, b) return a.name > b.name end)
+        if istable(value) then table.sort(value, function(a, b) return a.name > b.name end) end
     end
 
     if isBackports then table.sort(MEL.InjectStack, function(a, b) return (a.BackportPriority or 9999) < (b.BackportPriority or 9999) end) end
@@ -898,6 +924,7 @@ if CLIENT then
         MEL.SpawnerConflicts = {}
         MEL.MetrostroiClasses = {}
         MEL.ShowHideOverrides = {}
+        MEL.ClientPropHideRules = {}
         MEL.AnimateOverrides = {}
         MEL.AnimateValueOverrides = {}
         MEL.HidePanelOverrides = {}
@@ -926,6 +953,7 @@ if CLIENT then
             ent.LightBrightness = {}
             ent.Sprites = {}
             ent.HiddenLamps = {}
+            MEL._RefreshClientPropVisibility(ent, MEL.ClientPropHideRules[ent:GetClass()])
             ent.ClientPropsInitialized = false
             ent:RemoveCSEnts()
             ent:ClearButtons()

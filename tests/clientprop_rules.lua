@@ -1,0 +1,107 @@
+-- Run from the MEL repository root with Lua.
+CLIENT = true
+function isnumber(v) return type(v) == "number" end
+function isfunction(v) return type(v) == "function" end
+function isstring(v) return type(v) == "string" end
+function istable(v) return type(v) == "table" end
+function IsValid(v) return v and not v.removed end
+function isentity(v) return v.entity end
+function include(path) return dofile("lua/" .. path) end
+function table.HasValue() return false end
+
+MEL = {
+    Return = "MEL_RETURN",
+    TrainFamilies = {},
+    GetEntclass = function(ent) return ent.entclass or ent end,
+    _LogError = error
+}
+include("metrostroi/extensions/clientprop_callbacks.lua")
+include("metrostroi/extensions/clientprops.lua")
+include("metrostroi/extensions/spawner.lua")
+
+local wagon = {
+    entclass = "test", entity = true, ClientProps = {}, ClientEnts = {},
+    Hidden = {override = {}, anim = {}},
+    RemoveCSEnt = function(self, name) self.ClientEnts[name] = nil end,
+    SpawnCSEnt = function(self, name) self.ClientEnts[name] = {} return true end
+}
+MEL._OverrideShowHide(wagon)
+local prop = {
+    SetLocalPos = function(self, pos) self.pos = pos end,
+    SetLocalAngles = function(self, ang) self.ang = ang end
+}
+MEL.NewClientProp(wagon, "item", {
+    callback = function(_, cent) cent.ang = 30 end,
+    hideif = function(w) return w.disabled end
+})
+MEL.UpdatePosition(wagon, "item", 42, "variant")
+MEL.UpdateRotation(wagon, "item", function(w) return w.rotation end)
+wagon.ClientProps.item.callback(wagon, prop)
+assert(prop.pos == 42 and prop.ang == 30)
+assert(MEL.ClientPropsToReload.test.variant[1] == "item")
+wagon.rotation = 90
+wagon.ClientProps.item.callback(wagon, prop)
+assert(prop.ang == 90)
+
+local function refresh(disabled)
+    wagon.disabled = disabled
+    MEL._RefreshClientPropVisibility(wagon, MEL.ClientPropHideRules.test)
+end
+wagon.ClientEnts.item = prop
+MEL.HideClientProp(wagon, "permanent")
+refresh(true)
+assert(wagon.Hidden.item and wagon.Hidden.permanent and not wagon.ClientEnts.item)
+wagon:ShowHide("item", true, true)
+assert(wagon.Hidden.item and not wagon.ClientEnts.item)
+refresh(false)
+assert(not wagon.Hidden.item and wagon.Hidden.permanent)
+refresh(true)
+wagon:ShowHide("item", false)
+refresh(false)
+assert(wagon.Hidden.item)
+wagon:ShowHide("item", true)
+refresh(true)
+wagon.Hidden.override.item = true
+refresh(false)
+assert(wagon.Hidden.item)
+wagon.Hidden.override.item = false
+wagon:ShowHide("item", true, true)
+assert(not wagon.Hidden.item and wagon.ClientEnts.item)
+MEL._ResetClientPropVisibility(wagon)
+assert(not wagon.Hidden.permanent and not wagon.Hidden.mel)
+MEL.NewClientProp(wagon, "item", {})
+refresh(true)
+assert(not wagon.Hidden.item)
+MEL.DeleteClientProp(wagon, "item")
+assert(not wagon.ClientProps.item)
+
+local writes = 0
+local function write(_, bone, value)
+    assert(bone == 0 and value == 12)
+    writes = writes + 1
+end
+prop.GetModel = function(self) return self.model end
+prop.GetBoneCount = function() return 1 end
+prop.LookupBone = function(_, name) if name == "root" then return 0 end end
+prop.ManipulateBoneAngles = write
+prop.ManipulateBonePosition = write
+prop.ManipulateBoneScale = write
+MEL.AnimateBoneAngles(prop, "root", 12)
+MEL.AnimateBoneAngles(prop, 0, 12)
+MEL.AnimateBoneAngles(prop, "missing", 12)
+MEL.AnimateBoneAngles(prop, 1, 12)
+MEL.AnimateBonePosition(prop, 0, 12)
+MEL.AnimateBoneScale(prop, 0, 12)
+assert(writes == 3)
+prop.model = "replacement"
+MEL.AnimateBoneAngles(prop, 0, 12)
+assert(writes == 4)
+
+MEL.RandomFields.head = {BodyType = true}
+wagon.GetNW2Int = function() return 2 end
+MEL.GetSpawnerElementIndex = function(class, field, id)
+    if class == "head" and field == "BodyType" and id == "Late" then return 3 end
+end
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+assert(not MEL.IsSpawnerSelected(wagon, "BodyType", "Late"))
+print("Client prop rule tests passed")

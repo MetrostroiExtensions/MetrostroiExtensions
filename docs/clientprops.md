@@ -343,3 +343,39 @@ local getPBAngle = MEL.CachedDecorator(ent, "PB", function(value) return Angle(0
 -- в коде используем как-то так:
 getPBAngle(wagon.Anims["PB"].value)
 ```
+
+### Положение и поворот модели
+
+`MEL.UpdatePosition(ent, name, position, fields, error_on_nil)` задаёт положение модели относительно вагона. `MEL.UpdateRotation(ent, name, rotation, fields, error_on_nil)` задаёт её локальный поворот. Оба метода работают на клиенте через `MEL.UpdateCallback`.
+
+Передайте `Vector` или `Angle` либо функцию от `wagon`. Если функция вернёт `nil`, сохранится значение, установленное предыдущим колбэком. Необязательный аргумент `fields` задаёт поле или список полей, при изменении которых MEL пересоздаст модель.
+
+```lua
+MEL.UpdatePosition(ent, "FrontBrake", vector_origin)
+MEL.UpdateRotation(ent, "Cabine", function(wagon)
+    if MEL.IsSpawnerSelected(wagon, "KVType", "Ext") then return Angle(0, 270, 0) end
+end, "KVType")
+```
+
+### Полное скрытие модели
+
+`MEL.HideClientProp(ent, name, hidden)` регистрирует правило для класса вагона. Без третьего аргумента модель всегда скрыта. Функция от `wagon` возвращает `true`, когда модель нужно скрыть. Для новой модели то же условие можно указать в поле `hideif` при вызове `MEL.NewClientProp`.
+
+```lua
+MEL.HideClientProp(ent, "old_label")
+MEL.HideClientProp(ent, "controller_base", function(wagon)
+    return not MEL.IsSpawnerSelected(wagon, "KVType", "DI")
+end)
+```
+
+MEL проверяет условие после инициализации, при обновлении номера и каждые 0,25 секунды в Think. Скрытие устанавливает `wagon.Hidden[name]` и удаляет клиентскую сущность. Когда условие снимается, остаются в силе последнее состояние `ShowHide` и ограничения панели. Для покадровой смены видимости используйте `wagon:ShowHide`. Если модель служит источником звука или управляет анимацией, учитывайте, что полное скрытие может прервать их работу.
+
+### Костные анимации
+
+Методы `MEL.AnimateBoneAngles`, `MEL.AnimateBonePosition` и `MEL.AnimateBoneScale` принимают клиентскую сущность, номер или имя кости и готовое значение. Они пропускают отсутствующие кости и повторные значения. Кэш независим для каждого вида преобразования и сбрасывается при изменении пути модели.
+
+```lua
+MEL.AnimateBoneAngles(cent, "lock_sector", Angle(value, 0, 0))
+MEL.AnimateBonePosition(cent, 0, vector_origin)
+MEL.AnimateBoneScale(cent, "spring", Vector(1, value, 1))
+```

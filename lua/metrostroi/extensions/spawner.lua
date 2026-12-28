@@ -219,7 +219,7 @@ function MEL.IsRandomField(ent_or_entclass, field_name)
     return MEL.RandomFields[ent_class] and MEL.RandomFields[ent_class][field_name] and true or false
 end
 
-function MEL.GetRealSpawnerValue(ent, field_name)
+function MEL.GetRealSpawnerValue(ent, field_name, source_class)
     if not (isentity(ent) and IsValid(ent)) then
         MEL._LogError("please pass valid entity inside GetRealSpawnerValue. Make sure that you don't pass ent from recipe, but some entity like from function inject.")
         return
@@ -228,21 +228,22 @@ function MEL.GetRealSpawnerValue(ent, field_name)
     local ent_class = MEL.GetEntclass(ent)
     local value = ent:GetNW2Int(field_name)
     if not value then MEL._LogError(Format("field with name %s doesn't exists in %s. Perhaps a typo?", field_name, ent_class)) end
-    if MEL.IsRandomField(ent_class, field_name) then
+    if MEL.IsRandomField(source_class or ent_class, field_name) then
         value = value + 1 -- first value - is "random"
     end
     return value
 end
 
-function MEL.IsSpawnerSelected(ent, field_name, element)
+-- An interim car may use the head car's spawner and random-field layout.
+function MEL.IsSpawnerSelected(ent, field_name, element, source_class)
     if not (isentity(ent) and IsValid(ent)) then
         MEL._LogError("please pass valid entity inside IsSpawnerSelected. Make sure that you don't pass ent from recipe, but some entity like from function inject.")
         return
     end
 
     local ent_class = MEL.GetEntclass(ent)
-    local value = MEL.GetRealSpawnerValue(ent, field_name)
-    return value == MEL.GetMappingValue(ent_class, field_name, element)
+    local value = MEL.GetRealSpawnerValue(ent, field_name, source_class)
+    return value == MEL.GetMappingValue(source_class or ent_class, field_name, element)
 end
 
 function MEL.GetSelectedSpawnerName(ent, field_name)

@@ -221,11 +221,12 @@ MEL.GetMappingValue(ent, "SomeField", "Type2") -- вернет 2
 ```
 
 ### MEL.IsSpawnerSelected - выбран ли данный элемент в спавнере
-`MEL.IsSpawnerSelected(ent_or_entclass, field_name, element)` - помогает проверить выбран ли какой-либо элемент в спавнере.
+`MEL.IsSpawnerSelected(wagon, field_name, element, [source_class])` - помогает проверить выбран ли какой-либо элемент в спавнере.
 
 *(scope: Shared)*
 
-* `ent_or_entclass` - энтити или имя энтити вагона
+* `wagon` — энтити вагона, у которого читается сетевое значение
+* `source_class` — необязательный класс, задающий список вариантов и наличие Random. Например, для промежуточного 81-719 можно передать `"gmod_subway_81-718"`.
 * `field_name` - имя поля
 * `element` - имя элемента
 
@@ -253,11 +254,12 @@ MEL.GetSelectedSpawnerName(ent, "SomeField") -- вернет Type1
 ```
 
 ### MEL.GetRealSpawnerValue - реальный индекс выбранного элемента без учета рандома
-`MEL.GetRealSpawnerValue(ent_or_entclass, field_name)` - помогает узнать реальный индекс выбранного в спавнере поля. Не уменьшает на единицу значения рандомных полей.
+`MEL.GetRealSpawnerValue(wagon, field_name, [source_class])` - помогает узнать реальный индекс выбранного в спавнере поля. Не уменьшает на единицу значения рандомных полей.
 
 *(scope: Shared)*
 
-* `ent_or_entclass` - энтити или имя энтити вагона
+* `wagon` — энтити вагона, у которого читается сетевое значение
+* `source_class` — необязательный класс, задающий список вариантов и наличие Random. Например, для промежуточного 81-719 можно передать `"gmod_subway_81-718"`.
 * `field_name` - имя поля
 
 **Пример использования**:

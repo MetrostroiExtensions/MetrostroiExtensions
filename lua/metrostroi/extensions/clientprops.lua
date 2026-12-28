@@ -151,6 +151,16 @@ function MEL.OverrideAnimateValue(ent, clientprop_name, value_callback)
     MEL.AnimateValueOverrides[ent_class][clientprop_name] = value_callback
 end
 
+-- Rules also apply to props regenerated from button maps.
+MEL.ClientPropHideRules = {}
+
+local function clearPropRules(ent, name)
+    MEL._ClearClientPropCallbacks(ent, name)
+    if MEL.InjectIntoSpawnedEnt then return end
+    local rules = MEL.ClientPropHideRules[MEL.GetEntclass(ent)]
+    if rules then rules[name] = nil end
+end
+
 function MEL.DeleteClientProp(ent, clientprop_name, error_on_nil)
     if CLIENT then
         if not ent.ClientProps[clientprop_name] then
@@ -158,7 +168,7 @@ function MEL.DeleteClientProp(ent, clientprop_name, error_on_nil)
             return
         end
 
-        MEL._ClearClientPropCallbacks(ent, clientprop_name)
+        clearPropRules(ent, clientprop_name)
         ent.ClientProps[clientprop_name] = nil
     end
 end
@@ -170,19 +180,120 @@ function MEL.NewClientProp(ent, clientprop_name, clientprop_info, field_name, do
             return
         end
 
-        MEL._ClearClientPropCallbacks(ent, clientprop_name)
+        clearPropRules(ent, clientprop_name)
         ent.ClientProps[clientprop_name] = clientprop_info
+        if clientprop_info.hideif then MEL.HideClientProp(ent, clientprop_name, clientprop_info.hideif) end
         if not do_not_precache then MEL.AddToModelPrecacheTable(clientprop_info.model) end
         if field_name then MEL.MarkClientPropForReload(ent, clientprop_name, field_name) end
     end
 end
 
+local function resolve(value, wagon)
+    if isfunction(value) then return value(wagon) end
+    return value
+end
+
+-- Local transforms run after the original callback. Returning nil keeps its value.
+function MEL.UpdatePosition(ent, name, position, fields, error_on_nil)
+    MEL.UpdateCallback(ent, name, function(wagon, cent)
+        local pos = resolve(position, wagon)
+        if pos then cent:SetLocalPos(pos) end
+    end, fields, error_on_nil)
+end
+
+function MEL.UpdateRotation(ent, name, rotation, fields, error_on_nil)
+    MEL.UpdateCallback(ent, name, function(wagon, cent)
+        local ang = resolve(rotation, wagon)
+        if ang then cent:SetLocalAngles(ang) end
+    end, fields, error_on_nil)
+end
+
+function MEL.HideClientProp(ent, name, hidden)
+    if not CLIENT or MEL.InjectIntoSpawnedEnt then return end
+    local class = MEL.GetEntclass(ent)
+    local rules = MEL.ClientPropHideRules[class] or {}
+    MEL.ClientPropHideRules[class] = rules
+    if hidden == nil then hidden = true end
+    rules[name] = hidden
+end
+
+-- Keep the last ShowHide request separate from the recipe's visibility constraint.
+function MEL._RefreshClientPropVisibility(wagon, rules)
+    if not rules or not wagon.Hidden then return end
+    local state = wagon.Hidden.mel
+    if not state then
+        state = {}
+        wagon.Hidden.mel = state
+    end
+    for name, rule in pairs(rules) do
+        local hidden = resolve(rule, wagon)
+        if hidden and state[name] == nil then
+            state[name] = not wagon.Hidden[name]
+            wagon.Hidden[name] = true
+            if wagon.ClientEnts and IsValid(wagon.ClientEnts[name]) then wagon:RemoveCSEnt(name) end
+        elseif not hidden and state[name] ~= nil then
+            local requested = state[name]
+            state[name] = nil
+            if not wagon.Hidden.override[name] then wagon.Hidden[name] = not requested end
+        end
+    end
+end
+
+-- Cache per model instance. A replacement model must receive its initial pose.
+local function animateBone(cent, bone, channel, value)
+    if not IsValid(cent) or bone == nil then return end
+    local model = cent:GetModel()
+    local cache = cent.MELBonePose
+    if not cache or cache.model ~= model then
+        cache = {model = model, names = {}, angles = {}, position = {}, scale = {}}
+        cent.MELBonePose = cache
+    end
+    if isstring(bone) then
+        cache.names[bone] = cache.names[bone] or cent:LookupBone(bone)
+        bone = cache.names[bone]
+    end
+    if not bone or bone < 0 or bone >= cent:GetBoneCount() then return end
+    if cache[channel][bone] == value then return end
+    cache[channel][bone] = value
+    if channel == "angles" then
+        cent:ManipulateBoneAngles(bone, value)
+    elseif channel == "position" then
+        cent:ManipulateBonePosition(bone, value)
+    else
+        cent:ManipulateBoneScale(bone, value)
+    end
+end
+
+function MEL.AnimateBoneAngles(cent, bone, angles)
+    animateBone(cent, bone, "angles", angles)
+end
+
+function MEL.AnimateBonePosition(cent, bone, position)
+    animateBone(cent, bone, "position", position)
+end
+
+function MEL.AnimateBoneScale(cent, bone, scale)
+    animateBone(cent, bone, "scale", scale)
+end
+
+function MEL._ResetClientPropVisibility(wagon)
+    local state = wagon.Hidden and wagon.Hidden.mel
+    if not state then return end
+    for name, requested in pairs(state) do
+        if not wagon.Hidden.override[name] then wagon.Hidden[name] = not requested end
+    end
+    wagon.Hidden.mel = nil
+end
+
 function MEL._OverrideShowHide(ent)
     if SERVER then return end
     function ent.ShowHide(wagon, clientProp, value, over)
-        -- можно использовать аргумент over, но идея хуйня
         if MEL.ShowHideOverrides[MEL.GetEntclass(wagon)] and MEL.ShowHideOverrides[MEL.GetEntclass(wagon)][clientProp] then value = MEL.ShowHideOverrides[MEL.GetEntclass(wagon)][clientProp](wagon) end
         if wagon.Hidden.override[clientProp] then return end
+        if wagon.Hidden.mel and wagon.Hidden.mel[clientProp] ~= nil then
+            wagon.Hidden.mel[clientProp] = value == true
+            return
+        end
         if value == true and (wagon.Hidden[clientProp] or over) then
             wagon.Hidden[clientProp] = false
             if not IsValid(wagon.ClientEnts[clientProp]) and wagon:SpawnCSEnt(clientProp) then wagon.UpdateRender = true end
