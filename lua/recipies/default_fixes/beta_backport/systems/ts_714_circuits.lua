@@ -4,46 +4,27 @@
 -- Copyright (C) 2013-2018 Metrostroi Team & FoxWorks Aerospace s.r.o.
 -- Contains proprietary code. See license.txt for additional information.
 --------------------------------------------------------------------------------
-Metrostroi.DefineSystem("81_714_Electric_EXT")
-TRAIN_SYSTEM.MVM = 1
-TRAIN_SYSTEM.LVZ_1 = 2
-TRAIN_SYSTEM.LVZ_2 = 3
-TRAIN_SYSTEM.LVZ_3 = 4
-TRAIN_SYSTEM.DOT_2 = 5
-function TRAIN_SYSTEM:Initialize(typ1, typ2)
-    self.TrainSolver = "81_717"
-    self.ThyristorController = true
-    self.Type = self.Type or self.MVM
-    -- Load all functions from base
-    Metrostroi.BaseSystems["Electric"].Initialize(self)
-    for k, v in pairs(Metrostroi.BaseSystems["Electric"]) do
-        if not self[k] and type(v) == "function" then self[k] = v end
+MEL.DefineRecipe("714_circuits", "gmod_subway_81-714_mvm")
+RECIPE.BackportPriority = 1 -- Workshop only; the server decides before registering this file.
+
+local function isMVM(sys)
+    if TURBOSTROI then return MEL.TrainSystems.YAR_13B == "YAR_13B" end
+    local class = sys.Train:GetClass()
+    return class == "gmod_subway_81-717_mvm" or class == "gmod_subway_81-714_mvm"
+end
+
+local patch = {}
+
+function RECIPE:InjectSystem()
+    for method, fn in pairs(patch) do
+        MEL.OverrideSystemFunction("81_714_Electric", method, fn, isMVM)
     end
 
-    self.SolvePowerCircuits = Metrostroi.BaseSystems["81_717_Electric"].SolvePowerCircuits
-    self.SolveThyristorController = Metrostroi.BaseSystems["81_717_Electric"].SolveThyristorController
-    self.Think = Metrostroi.BaseSystems["81_717_Electric"].Think
+    MEL.InjectIntoSystemFunction("81_714_Electric", "Initialize", function(sys)
+        if isMVM(sys) then sys.DOT_2 = 5 end
+    end)
 end
 
-if CLIENT then return end
-function TRAIN_SYSTEM:Inputs(...)
-    return {"Type", "NoRT2", "HaveRO", "GreenRPRKR", "X2PS", "HaveVentilation"}
-end
-
-function TRAIN_SYSTEM:Outputs(...)
-    return Metrostroi.BaseSystems["81_717_Electric"].Outputs(self, ...)
-end
-
-function TRAIN_SYSTEM:TriggerInput(name, value)
-    if name == "Type" then self.Type = value end
-    if name == "NoRT2" then self.NoRT2 = value > 0 end
-    if name == "HaveRO" then self.HaveRO = value > 0 end
-    if name == "GreenRPRKR" then self.GreenRPRKR = value > 0 end
-    if name == "X2PS" then self.X2PS = value > 0 end
-    if name == "HaveVentilation" then self.Vent = value > 0 end
-end
-
--- Node values
 local S = {}
 -- Converts boolean expression to a number
 local function C(x)
@@ -52,7 +33,7 @@ end
 
 local min = math.min
 local max = math.max
-function TRAIN_SYSTEM:SolveAllInternalCircuits(Train, dT, firstIter)
+function patch:SolveAllInternalCircuits(Train, dT, firstIter)
     local P = Train.PositionSwitch
     local RheostatController = Train.RheostatController
     local RK = RheostatController.SelectedPosition
@@ -310,7 +291,7 @@ function TRAIN_SYSTEM:SolveAllInternalCircuits(Train, dT, firstIter)
     return S
 end
 
-function TRAIN_SYSTEM:SolveRKInternalCircuits(Train, dT, firstIter)
+function patch:SolveRKInternalCircuits(Train, dT, firstIter)
     local P = Train.PositionSwitch
     local RheostatController = Train.RheostatController
     local RK = RheostatController.SelectedPosition
@@ -351,7 +332,7 @@ function TRAIN_SYSTEM:SolveRKInternalCircuits(Train, dT, firstIter)
 end
 
 local wires = {10, 11, 1, 6, 3, 20, 4, 5, -2, 2, 48, 8, 39, 19, 25, 13, -13, 14, 24, 17, 71, 36, -28, 37, 16, 12, 31, 32, 69, 27, 23, 22, 23, 37, 59, 60, 58, 61}
-function TRAIN_SYSTEM:SolveInternalCircuits(Train, dT, firstIter)
+function patch:SolveInternalCircuits(Train, dT, firstIter)
     local T = Train.SolverTemporaryVariables
     if not T then
         T = {}

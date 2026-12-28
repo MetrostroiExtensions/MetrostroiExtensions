@@ -4,339 +4,43 @@
 -- Copyright (C) 2013-2018 Metrostroi Team & FoxWorks Aerospace s.r.o.
 -- Contains proprietary code. See license.txt for additional information.
 --------------------------------------------------------------------------------
-Metrostroi.DefineSystem("81_717_Pneumatic_EXT")
-TRAIN_SYSTEM.DontAccelerateSimulation = true
-function TRAIN_SYSTEM:Initialize(parameters)
-    self.ValveType = 1
-    self.DisconnectType = parameters and parameters.br013_1
-    -- Position of the train drivers valve
-    --  Type 1 (334)
-    -- 1 Accelerated charge
-    -- 2 Normal charge (brake release)
-    -- 3 Closed
-    -- 4 Service application
-    -- 5 Emergency application
-    --
-    -- Type 2 (013)
-    -- 1 Accelerated charge
-    -- 2 Normal charge (brake release)
-    -- 3 Closed
-    -- 4 Service application
-    -- 5 Emergency application
-    self.DriverValvePosition = 2
-    self.RealDriverValvePosition = self.DriverValvePosition
-    -- Pressure in reservoir
-    self.ParkingBrakePressure = 0
-    self.ReservoirPressure = 0.0 -- atm
-    -- Pressure in trains feed line
-    self.TrainLinePressure = 8.0 -- atm
-    -- Pressure in trains brake line
-    self.BrakeLinePressure = 0.0 -- atm
-    self.EPKPressure = 0.0 -- atm
-    -- Pressure in brake cylinder
-    self.BrakeCylinderPressure = 0.0 -- atm
-    -- Pressure in the door line
-    self.DoorLinePressure = 0.0 -- atm
-    self.OldBrakeLinePressure = 0.0
-    self.BCPressure = 0
-    -- Air distrubutor part
-    self.WorkingChamberPressure = 0.0
-    -- Disconnected KM 334 vessels (trainline and brakeline parts between disconnect valve and KM itself) emulation
-    self.TLDisconnectPressure = 0.0
-    self.BLDisconnectPressure = 0.0
-    --self.AirDistributorReady = false		--заменено на локальные
-    --self.OverchargeReleaseValve = false	--переменные
-    self.WCChargeValve = true
-    self.PN1 = 0
-    self.PN2 = 0
-    self.cranPres = 0
-    --DKPT
-    self.Train:LoadSystem("DKPT", "Relay", "R-52B") --
-    -- Valve #1
-    self.Train:LoadSystem("PneumaticNo1", "Relay")
-    -- Valve #2
-    self.Train:LoadSystem("PneumaticNo2", "Relay")
-    -- Автоматический выключатель торможения (АВТ)
-    self.Train:LoadSystem("AVT", "Relay", "AVT-325")
-    -- Регулятор давления (АК)
-    self.Train:LoadSystem("AK", "Relay", "AK-11B")
-    -- Автоматический выключатель управления (АВУ)
-    self.Train:LoadSystem("AVU", "Relay", "AVU-045")
-    -- Блокировка тормозов
-    self.Train:LoadSystem("BPT", "Relay", "")
-    -- Блокировка дверей
-    self.Train:LoadSystem("BD", "Relay", "")
-    -- Вентили дверного воздухораспределителя (ВДОЛ, ВДОП, ВДЗ)
-    self.Train:LoadSystem("VDOL", "Relay", "", {
-        bass = true
-    })
+MEL.DefineRecipe("mvm_pneumatic", "717_714_mvm")
 
-    self.Train:LoadSystem("VDOP", "Relay", "", {
-        bass = true
-    })
-
-    self.Train:LoadSystem("VDZ", "Relay", "", {
-        bass = true
-    })
-
-    -- Разобщение клапана машиниста
-    self.Train:LoadSystem("DriverValveDisconnect", "Relay", "Switch", {
-        bass = true
-    })
-
-    -- Краны двойной тяги
-    self.Train:LoadSystem("DriverValveTLDisconnect", "Relay", "Switch", {
-        bass = true
-    })
-
-    self.Train:LoadSystem("DriverValveBLDisconnect", "Relay", "Switch", {
-        bass = true
-    })
-
-    self.Train:LoadSystem("EmergencyBrakeValve", "Relay", "Switch")
-    -- Воздухораспределитель
-    self.Train:LoadSystem("AirDistributorDisconnect", "Relay", "Switch")
-    --Срывной клапан
-    self.Train:LoadSystem("AutostopValve", "Relay", "Switch")
-    --УАВА
-    self.Train:LoadSystem("UAVA", "Relay", "Switch", {
-        bass = true
-    })
-
-    --self.Train:LoadSystem("UAVAContact","Relay","Switch")
-    self.Train:LoadSystem("UAVAC", "Relay", "", {
-        normally_closed = true,
-        bass = true
-    })
-
-    --Стояночный тормоз
-    self.Train:LoadSystem("ParkingBrake", "Relay", "Switch", {
-        bass = true
-    })
-
-    --ЭПК
-    self.Train:LoadSystem("EPK", "Relay", "Switch", {
-        bass = true
-    })
-
-    self.Train:LoadSystem("SOT", "Relay")
-    -- Isolation valves
-    self.Train:LoadSystem("FrontBrakeLineIsolation", "Relay", "Switch", {
-        normally_closed = true,
-        bass = true
-    })
-
-    self.Train:LoadSystem("RearBrakeLineIsolation", "Relay", "Switch", {
-        normally_closed = true,
-        bass = true
-    })
-
-    self.Train:LoadSystem("FrontTrainLineIsolation", "Relay", "Switch", {
-        normally_closed = true,
-        bass = true
-    })
-
-    self.Train:LoadSystem("RearTrainLineIsolation", "Relay", "Switch", {
-        normally_closed = true,
-        bass = true
-    })
-
-    self.Train:LoadSystem("SQ3", "Relay", "")
-    -- Brake cylinder atmospheric valve open
-    self.BrakeCylinderValve = 0
-    -- Overpressure protection valve open
-    self.TrainLineOverpressureValve = 0
-    -- Compressor simulation
-    self.Compressor = 0 --Simulate overheat with TRK FIXME
-    -- Disconnect valve status
-    self.DriverValveDisconnectPrevious = 0
-    -- Doors state
-    self.DoorLeft = false
-    self.DoorRight = false
-    if not TURBOSTROI then
-        self.LeftDoorState = {0, 0, 0, 0}
-        self.RightDoorState = {0, 0, 0, 0}
-        self.LeftDoorDir = {0, 0, 0, 0}
-        self.RightDoorDir = {0, 0, 0, 0}
-        self.LeftDoorSpeed = {0, 0, 0, 0}
-        self.RightDoorSpeed = {0, 0, 0, 0}
-        self.LeftDoorStuck = {false, false, false, false}
-        self.RightDoorStuck = {false, false, false, false}
-        local start = math.Rand(0.6, 0.8)
-        -- 0.6-1
-        self.DoorSpeedMain = -math.Rand(start, math.Rand(start + 0.1, start + 0.2))
-        for i = 1, #self.LeftDoorSpeed do
-            if math.random() > 0.7 then
-                self.LeftDoorSpeed[i] = math.Rand(self.DoorSpeedMain - 0.1, self.DoorSpeedMain + 0.2)
-                self.RightDoorSpeed[i] = math.Rand(self.DoorSpeedMain - 0.1, self.DoorSpeedMain + 0.2)
-            else
-                self.LeftDoorSpeed[i] = math.Rand(self.DoorSpeedMain - 0.1, self.DoorSpeedMain + 0.1)
-                self.RightDoorSpeed[i] = math.Rand(self.DoorSpeedMain - 0.1, self.DoorSpeedMain + 0.1)
-            end
-        end
-    end
-
-    self.TrainLineOpen = false
-    self.BrakeLineOpen = false
-    self.BLDisconnect = true
-    self.TLDisconnect = true
-    self.EmergencyValve = false
-    self.EmergencyValveEPK = false
-    self.OldValuePos = self.DriverValvePosition
-    self.WeightLoadRatio = 0
-    self.PassengerDoor = 0
+local function applies(sys)
+    local class = sys.Train:GetClass()
+    return class == "gmod_subway_81-717_mvm" or
+        (class == "gmod_subway_81-714_mvm" and Metrostroi.Version <= 1537278077)
 end
 
-function TRAIN_SYSTEM:Inputs()
-    return {"BrakeUp", "BrakeDown", "BrakeSet", "ValveType", "Autostop"}
-end
-
-function TRAIN_SYSTEM:Outputs()
-    return {"BrakeLinePressure", "BrakeCylinderPressure", "DriverValvePosition", "ReservoirPressure", "TrainLinePressure", "DoorLinePressure", "WeightLoadRatio", "WorkingChamberPressure"}
-end
-
-function TRAIN_SYSTEM:TriggerInput(name, value)
-    if name == "BrakeSet" then
-        self.DriverValvePosition = math.floor(value)
-        if self.ValveType == 1 then
-            if self.DriverValvePosition < 1 then self.DriverValvePosition = 1 end
-            if self.DriverValvePosition > 5 then self.DriverValvePosition = 5 end
-        else
-            if self.DriverValvePosition < 1 then self.DriverValvePosition = 1 end
-            if self.DriverValvePosition > 7 then self.DriverValvePosition = 7 end
-        end
-    elseif name == "BrakeUp" and value > 0.5 then
-        self:TriggerInput("BrakeSet", self.DriverValvePosition + 1)
-    elseif name == "BrakeDown" and value > 0.5 then
-        self:TriggerInput("BrakeSet", self.DriverValvePosition - 1)
-    elseif name == "ValveType" then
-        self.ValveType = math.floor(value)
-    elseif name == "Autostop" then
-        local HaveUAVA = not self.Train.SubwayTrain or not self.Train.SubwayTrain.ARS or not self.Train.SubwayTrain.ARS.NoUAVA
-        if HaveUAVA and self.Train.UAVA.Value == 0 then
-            self.EmergencyValve = true
-            if value ~= 2 then
-                self.Train.UAVAC:TriggerInput("Set", 0)
-                if not self.Train.AutoStopNotify then
-                    self.Train.AutoStopNotify = true
-                    RunConsoleCommand("say", "Autostop braking", self.Train:GetDriverName())
+local patch = {}
+function RECIPE:InjectSystem()
+    if Metrostroi.Version <= 1537278077 then
+        MEL.InjectIntoSystemFunction("81_717_Pneumatic", "TriggerInput", function(sys, name, value)
+            if name ~= "Autostop" or not applies(sys) then return end
+            local train = sys.Train
+            local ars = train.SubwayTrain and train.SubwayTrain.ARS
+            if not (ars and ars.NoUAVA) and train.UAVA.Value == 0 then
+                sys.EmergencyValve = true
+                if value ~= 2 then
+                    train.UAVAC:TriggerInput("Set", 0)
+                    if not train.AutoStopNotify then
+                        train.AutoStopNotify = true
+                        RunConsoleCommand("say", "Autostop braking", train:GetDriverName())
+                    end
                 end
             end
-        end
+            return MEL.Return
+        end)
     end
+    -- Upstream writes BraieLineOpen. Keep its flow calculation and expose the
+    -- corrected spelling to the backported driver's valve.
+    MEL.InjectIntoSystemFunction("81_717_Pneumatic", "UpdatePressures", function(sys)
+        if applies(sys) and sys.BraieLineOpen ~= nil then sys.BrakeLineOpen = sys.BraieLineOpen end
+    end, 1)
+    MEL.OverrideSystemFunction("81_717_Pneumatic", "Think", patch.Think, applies)
 end
 
--- TODO: почистить это говно, сделать раздельные звуки пневмы
--- Calculate derivatives
-function TRAIN_SYSTEM:equalizeCouplePressure(dT, pressure, train, valve_status, rate, close_rate)
-    if not valve_status then return 0 end
-    local other
-    if IsValid(train) then other = train.Pneumatic end
-    -- Get second pressure
-    local P2 = 0
-    if other then P2 = other[pressure] end
-    if not other and valve_status then
-        self.TrainLineOpen = pressure == "TrainLinePressure"
-        rate = close_rate or rate
-        --self.TrainLinePressure_dPdT = 0.0
-    end
-
-    -- Calculate rate
-    local dPdT = rate * (P2 - self[pressure])
-    -- Calculate delta
-    local dP = dPdT * dT
-    if other and other.ReadOnly then dP = dP / 250 end
-    -- Equalized pressure
-    local P0 = (P2 + self[pressure]) / 2
-    -- Update pressures
-    if dP > 0 then
-        self[pressure] = math.min(P0, self[pressure] + dP)
-        if other and not other.ReadOnly then other[pressure] = math.max(P0, other[pressure] - dP) end
-    else
-        self[pressure] = math.max(P0, self[pressure] + dP)
-        if other and not other.ReadOnly then other[pressure] = math.min(P0, other[pressure] - dP) end
-    end
-
-    -- Update delta if losing air
-    if self.TrainLineOpen and pressure == "TrainLinePressure" then self[pressure .. "_dPdT"] = (self[pressure .. "_dPdT"] or 0) + dPdT end
-    return dP
-end
-
--------------------------------------------------------------------------------
-function TRAIN_SYSTEM:UpdatePressures(Train, dT)
-    local frontBrakeOpen = Train.FrontBrakeLineIsolation.Value == 0
-    local rearBrakeOpen = Train.RearBrakeLineIsolation.Value == 0
-    local frontTrainOpen = Train.FrontTrainLineIsolation.Value == 0
-    local rearTrainOpen = Train.RearTrainLineIsolation.Value == 0
-    local Ft = IsValid(Train.FrontTrain) and Train.FrontTrain
-    local Rt = IsValid(Train.RearTrain) and Train.RearTrain
-    local Fc, Rc = Train.FrontCouple or Train.FrontBogey, Train.RearCouple or Train.RearBogey
-    local Fb, Rb
-    if IsValid(Fc) and Fc.DepotPneumo then Fb = Fc.DepotPneumo end
-    if IsValid(Rc) and Rc.DepotPneumo then Rb = Rc.DepotPneumo end
-    local frontBrakeLeak = false
-    local rearBrakeLeak = false
-    local frontTrainLeak = false
-    local rearTrainLeak = false
-    -- Check if both valve on this train and connected train are open
-    if Ft and Ft.FrontBrakeLineIsolation then
-        if Ft.FrontTrain == Train then -- Nose to nose
-            frontBrakeLeak = frontBrakeOpen and Ft.FrontBrakeLineIsolation.Value == 1 and 0.08
-            frontTrainLeak = frontTrainOpen and Ft.FrontTrainLineIsolation.Value == 1 and 0.08
-        else -- Rear to nose
-            frontBrakeLeak = frontBrakeOpen and Ft.RearBrakeLineIsolation.Value == 1 and 0.08
-            frontTrainLeak = frontTrainOpen and Ft.RearTrainLineIsolation.Value == 1 and 0.08
-        end
-    else
-        frontBrakeLeak = frontBrakeOpen and 0.7
-        frontTrainLeak = frontTrainOpen and not Fb and 0.3
-    end
-
-    if Rt and Rt.FrontBrakeLineIsolation then
-        if Rt.FrontTrain == Train then -- Nose to nose
-            rearBrakeLeak = rearBrakeOpen and Rt.FrontBrakeLineIsolation.Value == 1 and 0.08
-            rearTrainLeak = rearTrainOpen and Rt.FrontTrainLineIsolation.Value == 1 and 0.08
-        else -- Rear to nose
-            rearBrakeLeak = rearBrakeOpen and Rt.RearBrakeLineIsolation.Value == 1 and 0.08
-            rearTrainLeak = rearTrainOpen and Rt.RearTrainLineIsolation.Value == 1 and 0.08
-        end
-    else
-        rearBrakeLeak = rearBrakeOpen and 0.7
-        rearTrainLeak = rearTrainOpen and not Rb and 0.3
-    end
-
-    -- Equalize pressure
-    local Fl = math.min(0, self:equalizeCouplePressure(dT, "BrakeLinePressure", frontBrakeLeak == false and Ft, frontBrakeOpen, 100, frontBrakeLeak or 0.08) * 3) * (frontBrakeLeak and 1 or 0)
-    local Rl = math.min(0, self:equalizeCouplePressure(dT, "BrakeLinePressure", rearBrakeLeak == false and Rt, rearBrakeOpen, 100, rearBrakeLeak or 0.08) * 3) * (rearBrakeLeak and 1 or 0)
-    Fl = Fl + math.min(0, self:equalizeCouplePressure(dT, "TrainLinePressure", frontTrainLeak == false and Ft or Fb, frontTrainOpen, 100, frontTrainLeak or 0.08) * 10) * (frontTrainLeak and 1 or 0)
-    Rl = Rl + math.min(0, self:equalizeCouplePressure(dT, "TrainLinePressure", rearTrainLeak == false and Rt or Rb, rearTrainOpen, 100, rearTrainLeak or 0.08) * 10) * (rearTrainLeak and 1 or 0)
-    self.TrainLineOpen = frontTrainLeak or rearTrainLeak
-    self.BrakeLineOpen = frontBrakeLeak or rearBrakeLeak
-    Train:SetPackedRatio("FrontLeak", Fl)
-    Train:SetPackedRatio("RearLeak", Rl)
-end
-
-function TRAIN_SYSTEM:equalizePressure(dT, pressure, target, rate, fill_rate, no_limit, smooth)
-    if fill_rate and target > self[pressure] then rate = fill_rate end
-    -- Calculate derivative
-    local dPdT = rate
-    if target < self[pressure] then dPdT = -dPdT end
-    local dPdTramp = math.min(1.0, math.abs(target - self[pressure]) * (smooth or 0.5))
-    dPdT = dPdT * dPdTramp
-    -- Update pressure
-    self[pressure] = self[pressure] + dT * dPdT
-    --self[pressure] = math.Approach(self[pressure], target, dT * dPdT)
-    self[pressure] = math.max(0.0, math.min(16.0, self[pressure]))
-    self[pressure .. "_dPdT"] = (self[pressure .. "_dPdT"] or 0) + dPdT
-    if no_limit ~= true then
-        if self[pressure] == 0.0 then self[pressure .. "_dPdT"] = 0 end
-        if self[pressure] == 16.0 then self[pressure .. "_dPdT"] = 0 end
-    end
-    return dPdT
-end
-
--------------------------------------------------------------------------------
-function TRAIN_SYSTEM:Think(dT)
+function patch:Think(dT)
     local Train = self.Train
     self.WeightLoadRatio = math.max(0, math.min(1, Train:GetNW2Float("PassengerCount") / 200))
     --self.WeightLoadRatio = (Train.R_ZS and Train.R_ZS.Value > 0 and 0.5 or 0) + (Train.R_G and Train.R_G.Value > 0 and 0.5 or 0)

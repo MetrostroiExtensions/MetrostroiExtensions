@@ -303,48 +303,6 @@ function RECIPE:Inject(ent)
         end
     end
 
-    function ent.InitializeSystems(wagon)
-        -- Электросистема 81-710
-        wagon:LoadSystem("Electric", "81_714_Electric_EXT")
-        -- Токоприёмник
-        wagon:LoadSystem("TR", "TR_3B")
-        -- Электротяговые двигатели
-        wagon:LoadSystem("Engines", "DK_117DM")
-        -- Резисторы для реостата/пусковых сопротивлений
-        wagon:LoadSystem("KF_47A", "KF_47A1")
-        -- Резисторы для ослабления возбуждения
-        wagon:LoadSystem("KF_50A")
-        -- Ящик с предохранителями
-        wagon:LoadSystem("YAP_57")
-        -- Реостатный контроллер для управления пусковыми сопротивления
-        wagon:LoadSystem("Reverser", "PR_722D")
-        wagon:LoadSystem("RheostatController", "EKG_17B")
-        -- Групповой переключатель положений
-        wagon:LoadSystem("PositionSwitch", "PKG_761")
-        -- Ящики с реле и контакторами
-        wagon:LoadSystem("BV", "BV_630")
-        wagon:LoadSystem("LK_755A")
-        wagon:LoadSystem("YAR_13B")
-        wagon:LoadSystem("YAR_27_EXT", nil, "MSK")
-        wagon:LoadSystem("YAK_36")
-        wagon:LoadSystem("YAK_37E")
-        wagon:LoadSystem("YAS_44V")
-        wagon:LoadSystem("YARD_2")
-        wagon:LoadSystem("Horn")
-        wagon:LoadSystem("IGLA_PCBK")
-        -- Панель управления 81-710
-        wagon:LoadSystem("Panel", "81_714_Panel")
-        -- Пневмосистема 81-710
-        wagon:LoadSystem("Pneumatic", "81_717_Pneumatic_EXT", {
-            br013_1 = true
-        })
-
-        -- Everything else
-        wagon:LoadSystem("Battery")
-        wagon:LoadSystem("PowerSupply", "BPSN_EXT")
-        wagon:LoadSystem("Announcer", "81_71_Announcer")
-    end
-
     if CLIENT then
         ent.Lights = {
             -- Interior

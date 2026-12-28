@@ -4,77 +4,24 @@
 -- Copyright (C) 2013-2018 Metrostroi Team & FoxWorks Aerospace s.r.o.
 -- Contains proprietary code. See license.txt for additional information.
 --------------------------------------------------------------------------------
-Metrostroi.DefineSystem("IGLA_CBKI1_EXT")
-TRAIN_SYSTEM.DontAccelerateSimulation = true
-function TRAIN_SYSTEM:Initialize()
-    self.Log = {}
-    self.States = {}
-    self.Messages = {}
-    self.MessagesCount = 0
-    if not self.Train.IGLA1 then
-        self.Train:LoadSystem("IGLA1", "Relay", "Switch", {
-            bass = true
-        })
+MEL.DefineRecipe("igla_cbki1", "717_714_mvm")
 
-        self.Train:LoadSystem("IGLA2", "Relay", "Switch", {
-            bass = true
-        })
+local function applies(sys)
+    local class = sys.Train:GetClass()
+    return class == "gmod_subway_81-717_mvm" or class == "gmod_subway_81-714_mvm"
+end
 
-        self.Train:LoadSystem("IGLA3", "Relay", "Switch", {
-            bass = true
-        })
-
-        self.Train:LoadSystem("IGLA4", "Relay", "Switch", {
-            bass = true
-        })
-    end
-
-    self.TriggerNames = {"IGLA1", "IGLA2", "IGLA3", "IGLA4",}
-    self.Triggers = {}
-    self.State = 0
-    self.Timer = 0
-    if not TURBOSTROI then
-        self.BVolt = 3.0 + math.random() * 0.4
-        self.Train:SetNW2Int("IGLA:BVolt", self.BVolt * 10)
+local patch = {}
+function RECIPE:InjectSystem()
+    if Metrostroi.Version > 1537278077 then return end
+    for method, fn in pairs(patch) do
+        MEL.OverrideSystemFunction("IGLA_CBKI1", method, fn, applies)
     end
 end
 
-if TURBOSTROI then return end
-function TRAIN_SYSTEM:Inputs()
-    return {""}
-end
-
+if Metrostroi.Version > 1537278077 then return end
 if CLIENT then
-    local Chars = {
-        full = utf8.char(0x2588),
-        lhalf = utf8.char(0x258C),
-        rhalf = utf8.char(0x2590),
-        shade = utf8.char(0x2592),
-        [1] = utf8.char(0x2776),
-        [2] = utf8.char(0x2777),
-        [3] = utf8.char(0x2778),
-        [4] = utf8.char(0x2779),
-        [5] = utf8.char(0x277A),
-        [6] = utf8.char(0x277B),
-        [7] = utf8.char(0x277C),
-        [8] = utf8.char(0x277D),
-        [9] = utf8.char(0x277E),
-        [0] = utf8.char(0x24FF),
-    }
-
-    local Converter = {
-        ["\1"] = Chars[1],
-        ["\2"] = Chars[2],
-        ["\3"] = Chars[3],
-        ["\4"] = Chars[4],
-        ["\5"] = Chars[5],
-        ["\6"] = Chars[6],
-        ["\7"] = Chars[7],
-        ["\8"] = Chars[8],
-        ["\9"] = Chars[9],
-        ["\0"] = Chars[0],
-    }
-
+    local Chars = {full = utf8.char(0x2588)}
     local function FormatEnd1(num)
         if num == 1 then
             return " "
@@ -82,44 +29,6 @@ if CLIENT then
             return "а"
         end
         return "ов"
-    end
-
-    local function FormatEnd2(num)
-        if num == 1 then
-            return "ка"
-        elseif 1 < num and num < 5 then
-            return "ки"
-        end
-        return "ок"
-    end
-
-    function TRAIN_SYSTEM:PrintText(x, y, text, col)
-        local str = {utf8.codepoint(text, 1, -1)}
-        for i = 1, #str do
-            local char = utf8.char(str[i])
-            local alpha = col.a
-            if alpha > 1 then draw.SimpleText(char, "MetrostroiSubway_IGLAb", -8 + (x + i) * 25, 30 + y * 43 + 1, ColorAlpha(col, alpha * 0.08), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
-            draw.SimpleText(char, "MetrostroiSubway_IGLA", -8 + (x + i) * 25, 30 + y * 43, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-        end
-    end
-
-    function TRAIN_SYSTEM:ClientThink()
-        if not self.Train:ShouldDrawPanel("IGLA") then return end
-        if not self.DrawTimer then
-            render.PushRenderTarget(self.Train.IGLA, 0, 0, 512, 128)
-            render.Clear(0, 0, 0, 0)
-            render.PopRenderTarget()
-        end
-
-        self.DrawTimer = self.DrawTimer or CurTime()
-        if CurTime() - self.DrawTimer < 0.1 then return end
-        self.DrawTimer = CurTime()
-        render.PushRenderTarget(self.Train.IGLA, 0, 0, 512, 128)
-        render.Clear(0, 0, 0, 0)
-        cam.Start2D()
-        self:IGLA(self.Train)
-        cam.End2D()
-        render.PopRenderTarget()
     end
 
     local messages = {
@@ -143,7 +52,7 @@ if CLIENT then
     local colorb = Color(60, 160, 140, 1)
     local colorf = Color(60, 160, 140, 255)
     local colorh = Color(60, 160, 140, 75)
-    function TRAIN_SYSTEM:IGLA()
+    function patch:IGLA()
         local Train = self.Train
         surface.SetDrawColor(60 * 0.075, 160 * 0.075, 140 * 0.075)
         surface.DrawRect(0, 0, 512, 107)
@@ -255,72 +164,6 @@ if CLIENT then
         end
     end
 else
-    function TRAIN_SYSTEM:CANReceive(source, sourceid, target, targetid, textdata, numdata)
-        if self.State < 2 then return end
-        if not self.States[sourceid] then
-            self.States[sourceid] = {}
-            table.insert(self.Log, {"CONN", sourceid, Metrostroi.GetSyncTime()})
-        end
-
-        self.States[sourceid][textdata] = numdata
-    end
-
-    function TRAIN_SYSTEM:CANWrite(name, value)
-        self.Train:CANWrite("IGLA_CBKI", self.Train:GetWagonNumber(), "IGLA_PCBK", nil, name, value)
-    end
-
-    function TRAIN_SYSTEM:Trigger(name, value)
-        if self.State == -3 then
-            local ID = tonumber(name[5])
-            if ID and bit.band(self.StartError, 2 ^ (ID - 1)) == 0 then self.Reset = true end
-        elseif self.State == 2 then
-            local ID = tonumber(name[5])
-            if self.State2 == 0 then
-                if ID == 1 and self.MessagesCount > 0 and value then
-                    self.State2 = 1
-                    self.StandbyTimer = CurTime()
-                    self.Selected = #self.Messages
-                elseif ID == 4 and CurTime() - self.StandbyTimer > 10 and value then
-                    self.ShowTimeTimer = CurTime()
-                elseif ID == 4 and not value and self.ShowTimeTimer then
-                    if self.ShowTimeTimer ~= true then self.StandbyTimer = CurTime() end
-                    self.ShowTimeTimer = nil
-                end
-            elseif self.State2 == 1 then
-                self.StandbyTimer = CurTime()
-                if ID == 1 and value then
-                    self.State2 = 0
-                elseif ID == 2 and value and self.Selected > 1 then
-                    self.Selected = self.Selected - 1
-                end
-
-                if ID == 3 and value and self.Selected < #self.Messages then self.Selected = self.Selected + 1 end
-            elseif self.State2 == 2 and ID and value then
-                self.Password = self.Password .. ID
-                if #self.Password > 3 then
-                    if self.Password == "3241" then
-                        self.State2 = 3
-                        self.StandbyTimer = CurTime()
-                        self.Selected = #self.Log
-                    else
-                        self.State2 = 0
-                    end
-
-                    self.Password = nil
-                end
-            elseif self.State2 == 3 then
-                self.StandbyTimer = CurTime()
-                if ID == 1 and value then
-                    self.State2 = 0
-                elseif ID == 2 and value and self.Selected > 1 then
-                    self.Selected = self.Selected - 1
-                end
-
-                if ID == 3 and value and self.Selected < #self.Log then self.Selected = self.Selected + 1 end
-            end
-        end
-    end
-
     local Logging = {
         PTROverheat = true,
         PTROverheating = true,
@@ -338,14 +181,14 @@ else
         RU = true,
     }
 
-    function TRAIN_SYSTEM:CError(WagID, ErrID, status)
+    function patch:CError(WagID, ErrID, status)
         local ID = WagID .. ErrID
         if not self.Messages[ID] and status then
             self.Messages[ID] = table.insert(self.Messages, {ErrID, WagID, Metrostroi.GetSyncTime(), ID, status})
             if Logging[ErrID] then table.insert(self.Log, self.Messages[self.Messages[ID]]) end
-            --print(Format("Message with ErrID '%s' have ID:%d",ID,self.Messages[ID]))
+
         elseif self.Messages[ID] and not status then
-            --print(Format("Removed message with ErrID '%s' have ID:%d",ID,self.Messages[ID]))
+
             table.remove(self.Messages, self.Messages[ID])
             self.Messages[ID] = nil
             for k, v in ipairs(self.Messages) do
@@ -354,7 +197,7 @@ else
         end
     end
 
-    function TRAIN_SYSTEM:Think(dT)
+    function patch:Think(dT)
         local Train = self.Train
         local Power = Train.Panel.CBKIPower > 0
         if Power and self.State ~= -2 then --[[ Train.A63.Value > 0.5 and--]]
@@ -397,7 +240,7 @@ else
         end
 
         if self.State == 0 and CurTime() - self.Timer > 0.6 then
-            table.insert(self.Log, {"START", sourceid, Metrostroi.GetSyncTime()})
+            table.insert(self.Log, {"START", Train:GetWagonNumber(), Metrostroi.GetSyncTime()})
             self.State = 1
             Train:PlayOnce("igla_start1", "cabin")
             self.Timer = CurTime() + math.random() * 0.4
@@ -464,7 +307,7 @@ else
                 else
                     for k1, v1 in ipairs(self.Messages) do
                         if v1[2] == k then
-                            --print(Format("Removed message with ErrID '%s' have ID:%d, PCBK discon",v1[4],self.Messages[v1[4]]))
+
                             self.Messages[v1[4]] = nil
                             table.remove(self.Messages, k1)
                         end

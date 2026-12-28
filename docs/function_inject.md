@@ -57,15 +57,36 @@ MetrostroiExtensionsLib позволяет удобно и без конфлик
 /// admonition
     type: warning
 
-В данный момент данный функционал работает только для систем, которые имеют флаг DontAccelerateSimulation - то есть, которые не используют Turbostroi.
-
-Команда разработки Metrostroi Extensions в данный момент ищет возможности для реализации работы инжекта в функции, использующие Turbostroi.
+Обычные рецепты меняют только локальную копию системы. Для ускоряемых систем есть экспериментальная поддержка файлов `ts_*.lua`. MEL загружает их на сервере и регистрирует через `Turbostroi.RegisterSystem`. Клиент их не получает.
 ///
 `MEL.InjectIntoSystemFunction(system_name, function_name, function_to_inject, priority)` - произвести инжект в функцию системы
-
 *(scope: Shared)*
 
 * `system_name` - имя системы
 * `function_name` - имя функции, в которую необходимо произвести инжект
 * `function_to_inject` - функция, которая будет инжектирована
 * `[priority]` - приоритет инжекта. См. [система приоритетов](function_inject.md#_2)
+
+Пример файла `ts_cab_packswitches.lua` для панели ЛВЗ
+
+```lua
+MEL.DefineRecipe("cab_packswitches", "gmod_subway_81-717_lvz")
+
+function RECIPE:InjectSystem()
+    MEL.InjectIntoSystemFunction("81_717LVZ_Panel", "Initialize", function(sys)
+        sys.Train:LoadSystem("PPK", "Relay", "Switch")
+    end)
+end
+```
+
+В каждом файле `ts_*.lua` один раз вызовите `MEL.DefineRecipe` и определите `RECIPE:InjectSystem()`. Имя и тип поезда задают ту же серверную ConVar, что и у одноимённого обычного рецепта. Внутри метода используйте `self` для доступа к рецепту. При одинаковом приоритете обработчики из разных TS-рецептов выполняются в порядке `ClassName`.
+
+Инжект действует на все экземпляры базовой системы. `TrainType` сам по себе их не фильтрует. Например, в `Relay:Think` и `Relay:TriggerInput` проверяйте `sys.Name`, если меняете только одно реле. В момент вызова `Initialize` имя экземпляра ещё может отсутствовать.
+
+Файл должен компилироваться в LuaJIT без расширений GLua. В симуляции нет серверных сущностей и NW2. Порядок загрузки файлов произвольный, поэтому обращайтесь к API MEL внутри `InjectSystem`. После правок или отключения рецепта перезапустите сервер и создайте новый вагон. Команда `metrostroi_ext_reload` не очищает кеш и реестр Turbostroi.
+
+### Замена отдельного метода
+
+Если изменение находится внутри расчёта, используйте `MEL.OverrideSystemFunction(system, method, replacement, matches)` в `RECIPE:InjectSystem()`. Функция `replacement(sys, ...)` получает аргументы исходного метода. Необязательная проверка `matches(sys)` выбирает экземпляры, для остальных MEL вызывает штатный метод. Обработчики с отрицательным и положительным приоритетом по-прежнему выполняются до и после выбранного метода. Повторная замена одного метода вызывает ошибку.
+
+В потоке Turbostroi таблица `MEL.TrainSystems` хранит соответствие имён загружаемых систем их базовым типам. Например, у МВМ значение `MEL.TrainSystems.YAR_13B` равно `"YAR_13B"`, а у ЛВЗ — `"YAR_13B_SPB"`. В обычной Lua используйте `sys.Train:GetClass()`. Для рецептов `ts_`, применимых только к Workshop, задайте `RECIPE.BackportPriority = 1`. Сервер проверяет версию до регистрации файла в Turbostroi.

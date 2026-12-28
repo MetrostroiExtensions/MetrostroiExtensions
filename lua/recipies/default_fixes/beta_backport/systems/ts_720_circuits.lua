@@ -4,123 +4,23 @@
 -- Copyright (C) 2013-2018 Metrostroi Team & FoxWorks Aerospace s.r.o.
 -- Contains proprietary code. See license.txt for additional information.
 --------------------------------------------------------------------------------
-Metrostroi.DefineSystem("81_720_Electric_EXT")
-TRAIN_SYSTEM.DontAccelerateSimulation = false
+MEL.DefineRecipe("720_circuits", "gmod_subway_81-720")
+RECIPE.BackportPriority = 1 -- Workshop only; the server decides before registering this file.
 
-
-
-function TRAIN_SYSTEM:Initialize()
-    -- Линейный контактор К1 (КР)
-    self.Train:LoadSystem("K1","Relay","PK-162",{bass = true,close_time=0.1})
-    -- Линейный контактор К2 (Ход)
-    self.Train:LoadSystem("K2","Relay","PK-162",{bass = true,close_time=0.1})
-    -- Линейный контактор К3 (Тормоз)
-    self.Train:LoadSystem("K3","Relay","PK-162",{bass = true,close_time=0.1})
-
-    -- Контактор(ы) реверса "Вперёд"
-    self.Train:LoadSystem("KMR1","Relay","PK-162",{bass = true,close_time=0.1})
-    -- Контактор(ы) реверса "Назад"
-    self.Train:LoadSystem("KMR2","Relay","PK-162",{bass = true,close_time=0.1})
-
-    -- General power output
-    self.Main750V = 0.0
-    self.Aux750V = 0.0
-    self.Power750V = 0.0
-    self.Aux80V = 0.0
-    self.Lights80V = 0.0
-    self.Battery80V = 0.0
-
-    -- Resistances
-    self.Rs1 = 1e9
-    self.Rs2 = 1e9
-
-    self.Rstator13 = 1e9
-    self.Rstator24 = 1e9
-    self.Ranchor13  = 1e9
-    self.Ranchor24  = 1e9
-
-    -- Electric network info
-    self.Itotal = 0.0
-    self.I13 = 0.0
-    self.I24 = 0.0
-    self.Ustator13 = 0.0
-    self.Ustator24 = 0.0
-    self.Ishunt13  = 0.0
-    self.Istator13 = 0.0
-    self.Ishunt24  = 0.0
-    self.Istator24 = 0.0
-    self.Utotal = 0.0
-    -- Calculate current through rheostats 1, 2
-    self.IR1 = self.Itotal
-    self.IR2 = self.Itotal
-    self.IRT2 = self.Itotal
-
-    -- Total energy used by train
-    self.ElectricEnergyUsed = 0 -- joules
-    self.ElectricEnergyDissipated = 0 -- joules
-    self.EnergyChange = 0
-
-    --Train wire outside power
-    -- Need many iterations for engine simulation to converge
-    self.SubIterations = 16
-
-    self.Train:LoadSystem("BV","Relay")
-    self.Train:LoadSystem("GV","Relay","GV_10ZH",{bass=true})
-    -- Thyristor contrller
-    self.IX = 0
-    self.IT = 0
-
-
-    self.BTB = 0
-    self.KTR = 0
-    self.V2 = 0
-    self.V1 = 0
-    self.BVKA_KM1 = 0
-    self.BVKA_KM2 = 0
-    self.BVKA_KM3 = 0
-    self.BVKA_KM4 = 0
-    self.BVKA_KM5 = 0
-    self.Vent1 = 0
-    self.Vent2 = 0
-    self.BSKA = 0
-
-    self.BPTI_V = 0
-    self.BPTI_ZKK = 0
-
-    self.BUTP = 0
-    self.ISet = 0
-    --self.Train:LoadSystem("Telemetry",nil,"",{"Electric","Panel","Engines"})
+local function is720(sys)
+    if TURBOSTROI then return MEL.TrainSystems.Panel == "81_720_Panel" end
+    return sys.Train:GetClass() == "gmod_subway_81-720"
 end
 
+local patch = {}
 
-function TRAIN_SYSTEM:Inputs()
-    return { }
+function RECIPE:InjectSystem()
+    for method, fn in pairs(patch) do
+        MEL.OverrideSystemFunction("81_720_Electric", method, fn, is720)
+    end
 end
 
-function TRAIN_SYSTEM:Outputs()
-    return { "I13","I24","Itotal", "IT", "IX",
-        --[[
-                    "Rs1","Rs2","Itotal","I13","I24","IRT2",
-                 "Ustator13","Ustator24","Ishunt13","Istator13","Ishunt24","Istator24",
-                 "Uanchor13","Uanchor24","U13","U24","Utotal","RVState",--]]
-             "Main750V", "Power750V", "Aux750V", "Aux80V", "Lights80V", "Battery80V", --[[
-             "ElectricEnergyUsed", "ElectricEnergyDissipated", "EnergyChange",
-             "RPSignalResistor"]]
-             "RNState", "RN",
-             "BTB","V2","V1",
-             "BVKA_KM1","BVKA_KM2","BVKA_KM3","BVKA_KM4","BVKA_KM5",
-             "Vent1","Vent2",
-             "BSKA","BPTI_V","BPTI_ZKK","BUTP","ISet"
-        }
-end
-
-function TRAIN_SYSTEM:TriggerInput(name,value)
-end
-
-
-
---------------------------------------------------------------------------------
-function TRAIN_SYSTEM:Think(dT,iter)
+function patch:Think(dT,iter)
     local Train = self.Train
     --  local dT = dT/8
     ----------------------------------------------------------------------------
@@ -129,7 +29,6 @@ function TRAIN_SYSTEM:Think(dT,iter)
     self.Main750V = Train.TR.Main750V
     self.Aux750V  = Train.TR.Main750V
     self.Power750V = self.Main750V*Train.GV.Value
-
 
     ----------------------------------------------------------------------------
     -- Information only
@@ -348,7 +247,6 @@ function TRAIN_SYSTEM:Think(dT,iter)
     Train.BV:TriggerInput("Open",(Current > 1000) and 1 or 1-Train.SFV9.Value)
     self:SolvePowerCircuits(Train,dT,iter)
 
-
     ----------------------------------------------------------------------------
     -- Calculate current flow out of the battery
     ----------------------------------------------------------------------------
@@ -356,9 +254,7 @@ function TRAIN_SYSTEM:Think(dT,iter)
     --local totalCurrent = 20 + 60*DIP
 end
 
-
---------------------------------------------------------------------------------
-function TRAIN_SYSTEM:SolvePowerCircuits(Train,dT,iter)
+function patch:SolvePowerCircuits(Train,dT,iter)
     self.Rs1 = Train.BPTI.RVResistance
     self.Rs2 = Train.BPTI.RVResistance
     -- Calculate total resistance of engines winding
@@ -416,8 +312,6 @@ function TRAIN_SYSTEM:SolvePowerCircuits(Train,dT,iter)
     self.Uanchor13 = self.I13 * self.Ranchor13
     self.Uanchor24 = self.I24 * self.Ranchor24
 
-
-
     ----------------------------------------------------------------------------
     -- Calculate current through stator and shunt
     self.Ustator13 = self.I13 * self.Rstator13
@@ -441,64 +335,4 @@ function TRAIN_SYSTEM:SolvePowerCircuits(Train,dT,iter)
     -- Energy consumption
     self.ElectricEnergyUsed = self.ElectricEnergyUsed + math.max(0,self.EnergyChange)*dT
     self.ElectricEnergyDissipated = self.ElectricEnergyDissipated + math.max(0,-self.EnergyChange)*dT
-    --print(self.EnergyChange)
-end
-
-function TRAIN_SYSTEM:SolvePP(Train,inTransition)
-
-    -- Calculate total resistance of each branch
-    local R1 = self.Ranchor13 + self.Rstator13-- + self.ExtraResistanceK5
-    local R2 = self.Ranchor13 + self.Rstator13-- + self.ExtraResistanceK5
-    local CircuitClosed = (self.Power750V*Train.K1.Value > 0) and 1 or 0
-    -- Main circuit parameters
-    local V = self.Power750V*Train.K1.Value*Train.BPTI.RNState
-    local E1 = Train.Engines.E13
-    local E2 = Train.Engines.E24
-
-    -- Calculate current through engines 13, 24
-    self.I13 = math.max(0,((V - E1)/R1)*CircuitClosed)
-    self.I24 = math.max(0,((V - E2)/R2)*CircuitClosed)
-
-    -- Total resistance (for induction RL circuit)
-    self.R13 = R1
-    self.R24 = R2
-
-    -- Calculate everything else
-    self.U13 = self.I13*R1
-    self.U24 = self.I24*R2
-    self.Utotal = (self.U13 + self.U24)/2
-    self.Itotal = Train.Electric.I13 + Train.Electric.I24
-    -- Energy consumption
-    self.EnergyChange = math.abs((self.I13^2)*R1) + math.abs((self.I24^2)*R2)
-end
-
-function TRAIN_SYSTEM:SolvePT(Train,inTransition)
-    -- Winding resistances
-    local R1 = self.Ranchor13 + self.Rstator13-- + self.ExtraResistanceK5
-    local R2 = self.Ranchor24 + self.Rstator24-- + self.ExtraResistanceK5
-    -- Total resistance of the entire braking rheostat
-    --local R3 = 1.730*(1-0.860*Train.BPTI.RNState)
-    local R3 = --[[ (1.730+0.4)*--]] 2.8*(1-0.95*Train.BPTI.RNState)--0.84
-
-    -- Main circuit parameters
-    local V = self.Power750V*Train.K1.Value
-    local E1 = Train.Engines.E13
-    local E2 = Train.Engines.E24
-
-    -- Calculate current through engines 13, 24
-    self.I13 = -((E1*R2 + E1*R3 - E2*R3 - R2*V)/(R1*R2 + R1*R3 + R2*R3))
-    self.I24 = -((E2*R1 - E1*R3 + E2*R3 - R1*V)/(R1*R2 + R1*R3 + R2*R3))
-
-    -- Total resistance (for induction RL circuit)
-    self.R13 = R3+((R1^(-1) + R2^(-1))^(-1))
-    self.R24 = R3+((R1^(-1) + R2^(-1))^(-1))
-
-    -- Calculate everything else
-    self.U13 = self.I13*R1
-    self.U24 = self.I24*R2
-    self.Utotal = (self.U13 + self.U24)/2
-    self.Itotal = Train.Electric.I13 + Train.Electric.I24
-
-    -- Energy consumption
-    self.EnergyChange = -math.abs(((0.5*self.Itotal)^2)*self.R13)
 end

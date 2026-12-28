@@ -4,44 +4,41 @@
 -- Copyright (C) 2013-2018 Metrostroi Team & FoxWorks Aerospace s.r.o.
 -- Contains proprietary code. See license.txt for additional information.
 --------------------------------------------------------------------------------
-Metrostroi.DefineSystem("81_717_Electric_EXT")
-TRAIN_SYSTEM.MVM = 1
-TRAIN_SYSTEM.LVZ_1 = 2 --BARS
-TRAIN_SYSTEM.LVZ_2 = 3 --PUAV
-TRAIN_SYSTEM.LVZ_3 = 4 --PAM
-TRAIN_SYSTEM.LVZ_4 = 5 --PA-KSD
-TRAIN_SYSTEM.DOT_2 = 6 --.2
-function TRAIN_SYSTEM:Initialize(typ1, typ2)
-    self.TrainSolver = "81_717"
-    self.ThyristorController = true
-    self.Type = self.Type or self.MVM
-    -- Load all functions from base
-    Metrostroi.BaseSystems["Electric"].Initialize(self)
-    for k, v in pairs(Metrostroi.BaseSystems["Electric"]) do
-        if not self[k] and type(v) == "function" then self[k] = v end
+MEL.DefineRecipe("717_circuits", "gmod_subway_81-717_mvm")
+RECIPE.BackportPriority = 1 -- Workshop only; the server decides before registering this file.
+
+local function isMVM(sys)
+    if TURBOSTROI then return MEL.TrainSystems.YAR_13B == "YAR_13B" end
+    local class = sys.Train:GetClass()
+    return class == "gmod_subway_81-717_mvm" or class == "gmod_subway_81-714_mvm"
+end
+
+local patch = {}
+
+function RECIPE:InjectSystem()
+    for method, fn in pairs(patch) do
+        MEL.OverrideSystemFunction("81_717_Electric", method, fn, isMVM)
     end
+
+    MEL.InjectIntoSystemFunction("81_717_Electric", "Initialize", function(sys)
+        if isMVM(sys) then sys.DOT_2 = 6 end
+    end)
+
+    MEL.InjectIntoSystemFunction("81_717_Electric", "Inputs", function(sys, inputs)
+        if isMVM(sys) then inputs[#inputs + 1] = "OldFLARS" end
+    end, 1)
+    MEL.InjectIntoSystemFunction("81_717_Electric", "TriggerInput", function(sys, name, value)
+        if name == "OldFLARS" and isMVM(sys) then sys.OldFLARS = value > 0 end
+    end)
+    -- Workshop initializes resistances on the first call. Refresh them on
+    -- subsequent first iterations, including the 714 that borrows this Think.
+    MEL.InjectIntoSystemFunction("81_717_Electric", "Think", function(sys, dt, iter)
+        if iter == 1 and sys.ResistorBlocksInit and isMVM(sys) then
+            sys.Train.ResistorBlocks.InitializeResistances_81_717(sys.Train)
+        end
+    end)
 end
 
-if CLIENT then return end
-function TRAIN_SYSTEM:Inputs(...)
-    return {"Type", "NoRT2", "HaveRO", "GreenRPRKR", "X2PS", "HaveVentilation", "OldFLARS"}
-end
-
-function TRAIN_SYSTEM:Outputs(...)
-    return Metrostroi.BaseSystems["Electric"].Outputs(self, ...)
-end
-
-function TRAIN_SYSTEM:TriggerInput(name, value)
-    if name == "Type" then self.Type = value end
-    if name == "NoRT2" then self.NoRT2 = value > 0 end
-    if name == "HaveRO" then self.HaveRO = value > 0 end
-    if name == "GreenRPRKR" then self.GreenRPRKR = value > 0 end
-    if name == "X2PS" then self.X2PS = value > 0 end
-    if name == "HaveVentilation" then self.Vent = value > 0 end
-    if name == "OldFLARS" then self.OldFLARS = value > 0 end
-end
-
--- Node values
 local S = {}
 -- Converts boolean expression to a number
 local function C(x)
@@ -50,7 +47,7 @@ end
 
 local min = math.min
 local max = math.max
-function TRAIN_SYSTEM:SolveAllInternalCircuits(Train, dT, firstIter)
+function patch:SolveAllInternalCircuits(Train, dT, firstIter)
     local P = Train.PositionSwitch
     local RheostatController = Train.RheostatController
     local RK = RheostatController.SelectedPosition
@@ -820,7 +817,7 @@ function TRAIN_SYSTEM:SolveAllInternalCircuits(Train, dT, firstIter)
     return S
 end
 
-function TRAIN_SYSTEM:SolveRKInternalCircuits(Train, dT, firstIter)
+function patch:SolveRKInternalCircuits(Train, dT, firstIter)
     local P = Train.PositionSwitch
     local RheostatController = Train.RheostatController
     local RK = RheostatController.SelectedPosition
@@ -861,7 +858,7 @@ function TRAIN_SYSTEM:SolveRKInternalCircuits(Train, dT, firstIter)
 end
 
 local wires = {1, -2, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 27, -28, 28, 25, 13, -13, 31, 32, 36, 37, 39, 44, 48, 53, 54, 57, 59, 60, 58, 57, 64, 34, 36, -34, 61, 64, 66, 67, 68, 69, 71, 72, 87, 88, 91, 92, 93, 98, 99}
-function TRAIN_SYSTEM:SolveInternalCircuits(Train, dT, firstIter)
+function patch:SolveInternalCircuits(Train, dT, firstIter)
     local T = Train.SolverTemporaryVariables
     if not T then
         T = {}
@@ -884,7 +881,7 @@ function TRAIN_SYSTEM:SolveInternalCircuits(Train, dT, firstIter)
 end
 
 --------------------------------------------------------------------------------
-function TRAIN_SYSTEM:SolvePowerCircuits(Train, dT)
+function patch:SolvePowerCircuits(Train, dT)
     self.ExtraResistanceLK5 = 0 --Train.KF_47A["L2-L4"  ]*(1-Train.LK5.Value)
     self.ExtraResistanceLK2 = Train.KF_47A["L12-L13"] * (1 - Train.LK2.Value)
     if Train.PositionSwitch.PT > 0 then -- PT
@@ -1022,12 +1019,11 @@ function TRAIN_SYSTEM:SolvePowerCircuits(Train, dT)
     self.ElectricEnergyDissipated = self.ElectricEnergyDissipated + math.max(0, -self.EnergyChange) * dT
 end
 
-function TRAIN_SYSTEM:SolveThyristorController(Train, dT)
+function patch:SolveThyristorController(Train, dT)
     -- General state
     local Active = self.ThyristorControllerPower > 0 and self.ThyristorControllerWork > 0 and Train.KSB1.Value > 0
     local I = (math.abs(self.I13) + math.abs(self.I24)) / 2
     --local I = math.abs(Train.Electric.I13 + Train.Electric.I24)/2
-    --print(Train.RSU.Value,Active,Train.TR1.Value)
     -- Controllers resistance
     local Resistance = 0.036
     -- Update RV controller signal
@@ -1058,8 +1054,6 @@ function TRAIN_SYSTEM:SolveThyristorController(Train, dT)
             self.ThyristorState = math.max(0, math.min(1, self.ThyristorState + dC / rnd * dT))
         end
 
-        --print(self.ThyristorState)
-        --print(self.ThyristorState)
         -- Generate resistance
         local keypoints = {0.10, 0.008, 0.20, 0.018, 0.30, 0.030, 0.40, 0.047, 0.50, 0.070, 0.60, 0.105, 0.70, 0.165, 0.80, 0.280, 0.90, 0.650, 1.00, 15.00}
         local TargetField = 0.48 + 0.52 * self.ThyristorState
@@ -1085,18 +1079,4 @@ function TRAIN_SYSTEM:SolveThyristorController(Train, dT)
     Train.ThyristorBU5_6:TriggerInput("Set", Active and done)
     -- Set resistance
     self.ThyristorResistance = Resistance + 1e9 * (Active and 0 or 1)
-end
-
-function TRAIN_SYSTEM:Think(dT, iter)
-    if not self.ResistorBlocksInit then
-        self.ResistorBlocksInit = true
-        if false and self.Type ~= 1 then
-            self.Train:LoadSystem("ResistorBlocks", "Gen_Res_717_SPB")
-        else
-            self.Train:LoadSystem("ResistorBlocks", "Gen_Res_717")
-        end
-    end
-
-    if iter == 1 then self.Train.ResistorBlocks.InitializeResistances_81_717(self.Train) end
-    return Metrostroi.BaseSystems["Electric"].Think(self, dT, iter)
 end

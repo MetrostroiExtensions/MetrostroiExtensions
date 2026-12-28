@@ -173,12 +173,11 @@ function MEL.DefineRecipe(name, train_type)
         return
     end
 
-    local class_name
-    if istable(train_type) then
-        class_name = Format("%s_%s", table.concat(train_type, "-"), name)
-    else
-        class_name = Format("%s_%s", train_type, name)
+    if CURRENT_SCOPE == "ts" then
+        assert(not RECIPE, "expected one DefineRecipe per ts_ file")
+        assert(type(name) == "string" and (isstring(train_type) or istable(train_type)), "expected recipe name and train type")
     end
+    local class_name = MEL._RecipeClassName(name, train_type)
 
     if not MEL.BaseRecipies[class_name] then MEL.BaseRecipies[class_name] = {} end
     if not MEL.BaseRecipies[class_name][CURRENT_SCOPE] then MEL.BaseRecipies[class_name][CURRENT_SCOPE] = {} end
@@ -222,6 +221,24 @@ local function createRecipeConVar(recipe)
     end
 end
 
+-- RegisterSystem appends on some DLLs, even on a MEL reload.
+MEL.RegisteredSimulationFiles = MEL.RegisteredSimulationFiles or {}
+local function registerSimulationFile(path)
+    if MEL.RegisteredSimulationFiles[path] then return end
+    if path == "metrostroi/extensions/function_inject.lua" and Turbostroi.InternalInitializeTrain then
+        -- SmileDoge v3.1 sends registered files in arbitrary order. Install the
+        -- API in the worker's initial chunk, before it processes those files.
+        local start = Turbostroi.InternalInitializeTrain
+        local core = assert(file.Read(path, "LUA"), "missing " .. path)
+        Turbostroi.InternalInitializeTrain = function(id, code)
+            return start(id, code .. "\n" .. core)
+        end
+    else
+        Turbostroi.RegisterSystem("MEL/" .. path, path)
+    end
+    MEL.RegisteredSimulationFiles[path] = true
+end
+
 local function initRecipe(recipe)
     -- Client recipes are registered on the server only to expose their ConVars.
     if SERVER and recipe.Scope == "cl" then
@@ -232,6 +249,15 @@ local function initRecipe(recipe)
     recipe:Init()
     createRecipeConVar(recipe)
     if isRecipeEnabled(recipe.ClassName) then
+        if recipe.Scope == "ts" then
+            MEL.SystemRecipes[recipe.ClassName] = recipe
+            if Turbostroi and Turbostroi.RegisterSystem then
+                registerSimulationFile("metrostroi/extensions/function_inject.lua")
+                registerSimulationFile("metrostroi/extensions/turbostroi/bootstrap.lua")
+                registerSimulationFile(recipe.FileName)
+            end
+            return
+        end
         -- add it to inject stack
         if recipe.BackportPriority then
             table.insert(MEL.InjectStack, 1, recipe)
@@ -247,6 +273,7 @@ local function initRecipe(recipe)
 end
 
 local scopes = {
+    ["ts_"] = true,
     ["sh_"] = true,
     ["sv_"] = true,
     ["cl_"] = true,
@@ -257,15 +284,20 @@ local function loadRecipe(filename)
     -- RECIPE is a legacy global. Clear it before every include so a malformed
     -- recipe cannot accidentally reuse the previous file's registration.
     RECIPE = nil
-    CURRENT_SCOPE = string.sub(File, 1, 3)
-    if File[3] == "_" then CURRENT_SCOPE = string.sub(File, 1, 2) end
-    if CURRENT_SCOPE ~= "sv" and CURRENT_SCOPE ~= "sh" and CURRENT_SCOPE ~= "cl" then CURRENT_SCOPE = "sh" end
+    CURRENT_SCOPE = scopes[string.sub(File, 1, 3)] and string.sub(File, 1, 2) or "sh"
+    if CLIENT and CURRENT_SCOPE == "ts" then
+        CURRENT_SCOPE = nil
+        return
+    end
     -- load recipe
     -- send shared or client recipe to client
     if SERVER and (CURRENT_SCOPE == "sh" or CURRENT_SCOPE == "cl") then AddCSLuaFile(filename) end
 
     local includeOk, includeError = xpcall(function()
         include(filename)
+        if CURRENT_SCOPE == "ts" then
+            assert(RECIPE and type(RECIPE.InjectSystem) == "function", "expected DefineRecipe and RECIPE:InjectSystem()")
+        end
     end, debug.traceback)
     if not includeOk then
         MEL._LogError(Format("failed to load recipe file %s: %s", filename, includeError))
@@ -315,6 +347,7 @@ local function loadRecipe(filename)
         return
     end
 
+    if CURRENT_SCOPE == "ts" then RECIPE.FileName = filename end
     MEL.Recipes[RECIPE.ClassName][RECIPE.Scope] = RECIPE
     -- initialize recipe
     if RECIPE.BackportPriority and backportsNeeded or not RECIPE.BackportPriority then initRecipe(RECIPE) end
@@ -323,6 +356,7 @@ local function loadRecipe(filename)
 end
 
 local function discoverRecipies()
+    MEL.SystemRecipes = {}
     -- load all recipies recursively
     MEL._LogInfo("loading recipies...")
     local recipe_files = {}
@@ -540,16 +574,6 @@ local function injectFunction(key, tbl)
     -- yep, this is O(N^2). funny, cause there is probably better way to achieve priority system
     -- TODO: probably optimize it - it will cause problems if there would be a lot of ents and systems
     for functionName, priorities in pairs(MEL.FunctionInjectStack[key]) do
-        local beforeStack = {}
-        local afterStack = {}
-        for priority, functionStack in SortedPairs(priorities) do
-            if priority < 0 then
-                table.insert(beforeStack, functionStack)
-            elseif priority > 0 then
-                table.insert(afterStack, functionStack)
-            end
-        end
-
         -- check for missing function from some table
         if not tbl[functionName] then
             MEL._LogError(Format("can't inject into %s: function %s doesn't exists!", key, functionName))
@@ -559,69 +583,11 @@ local function injectFunction(key, tbl)
         if not MEL.FunctionDefaults[key] then MEL.FunctionDefaults[key] = {} end
         if not MEL.FunctionDefaults[key][functionName] then MEL.FunctionDefaults[key][functionName] = tbl[functionName] end
         local targetFunction = MEL.FunctionDefaults[key][functionName]
-        -- PERFORMANCE: before we used unpack and varargs, but they doesn't play nicely with JIT. So this hacky thing is best that i can think of to fix it.
-        local buildedInject = function(wagon, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
-            for i = #beforeStack, 1, -1 do
-                local level = beforeStack[i]
-                for j = 1, #level do
-                    local fn = level[j]
-                    local rets = {
-                        fn(wagon, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) -- unavoidable allocation :(
-                    }
-
-                    local n = #rets
-                    if n > 0 and rets[n] == MEL.Return then
-                        -- Return all but last
-                        if n == 1 then
-                            return
-                        elseif n == 2 then
-                            return rets[1]
-                        elseif n == 3 then
-                            return rets[1], rets[2]
-                        elseif n == 4 then
-                            return rets[1], rets[2], rets[3]
-                        elseif n == 5 then
-                            return rets[1], rets[2], rets[3], rets[4]
-                        else
-                            -- fallback for >5 returns (really rare)
-                            return unpack(rets, 1, n - 1)
-                        end
-                    end
-                    -- else: continue
-                end
-            end
-
-            local returnValue = targetFunction(wagon, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
-            for i = 1, #afterStack do
-                local level = afterStack[i]
-                for j = 1, #level do
-                    local fn = level[j]
-                    local rets = {fn(wagon, returnValue, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)}
-                    local n = #rets
-                    if n > 0 and rets[n] == MEL.Return then
-                        if n == 1 then
-                            return
-                        elseif n == 2 then
-                            return rets[1]
-                        elseif n == 3 then
-                            return rets[1], rets[2]
-                        elseif n == 4 then
-                            return rets[1], rets[2], rets[3]
-                        elseif n == 5 then
-                            return rets[1], rets[2], rets[3], rets[4]
-                        else
-                            return unpack(rets, 1, n - 1)
-                        end
-                    end
-                end
-            end
-            return returnValue
-        end
-
+        local buildedInject = MEL._BuildInject(targetFunction, priorities)
         builedInjects[functionName] = buildedInject
         tbl[functionName] = buildedInject
         -- regenerate buttonmap props
-        if CLIENT and key ~= "gmod_subway_base" then
+        if CLIENT and key ~= "gmod_subway_base" and not string.StartsWith(key, "sys_") then
             Metrostroi.GenerateClientProps(tbl)
             MEL._reloadButtonMapProps(tbl)
         end
@@ -755,6 +721,7 @@ local function inject(isBackports)
     end
 
     -- inject into systems
+    if SERVER and not isBackports then MEL._ApplySystemRecipes() end
     for systemClass, systemTable in pairs(Metrostroi.BaseSystems) do
         injectFunction(Format("sys_%s", systemClass), systemTable)
     end
@@ -864,10 +831,18 @@ hook.Add("InitPostEntity", "MetrostroiExtensionsLibInject", function()
         inject(true)
     end
 
-    timer.Simple(1, function()
+    local function applyRecipes()
         getEntTables()
         inject()
-    end)
+    end
+
+    -- Clients load systems and announcers on timers. On the server, finish
+    -- both passes before a wagon can spawn with only the backports installed.
+    if CLIENT then
+        timer.Simple(1, applyRecipes)
+    else
+        applyRecipes()
+    end
 end)
 
 -- reload command:
