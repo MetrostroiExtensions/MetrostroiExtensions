@@ -14,8 +14,22 @@
 -- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 MEL.DefineRecipe("718_new", "gmod_subway_81-718")
 RECIPE.BackportPriority = 13
+
+local function syncLampColors(wagon)
+    for id = 11, 13 do
+        local light = wagon.Lights and wagon.Lights[id]
+        if light and isvector(light[4]) then wagon:SetNW2Vector("lampD" .. id, light[4]) end
+    end
+end
+
 function RECIPE:Inject(ent)
-    if SERVER then return end
+    if SERVER then
+        MEL._BackportClientLights(ent, {8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 30, 31})
+        MEL.InjectIntoServerFunction(ent, "UpdateLampsColors", syncLampColors, 1)
+        if MEL.InjectIntoSpawnedEnt then syncLampColors(ent) end
+        return
+    end
+
     ent.AutoAnimNames = {}
     ent.Lights = {
         [40] = {

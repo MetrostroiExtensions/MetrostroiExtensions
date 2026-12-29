@@ -16,7 +16,19 @@
 MEL.DefineRecipe("salon_lamp_types", "717_714")
 local COLOR_WHITE = Vector(255, 255, 255)
 
-function RECIPE:Inject(ent)
+function RECIPE:Inject(ent, entclass)
+    local serverLights = Metrostroi.Version <= 1537278077 and MEL.Helpers.IsSPB(entclass)
+    local function setLampColor(wagon, id, color)
+        wagon:SetNW2Vector("lampD" .. id, color)
+        -- Workshop LVZ still creates the salon light_dynamic on the server.
+        -- At unchanged brightness SetLightPower reuses the old colour.
+        if not serverLights then return end
+        local light = wagon.Lights and wagon.Lights[id]
+        if not light or light[1] ~= "dynamiclight" or light[4] == color then return end
+        if wagon.GlowingLights and wagon.GlowingLights[id] then wagon:SetLightPower(id, false) end
+        light[4] = color
+    end
+
     ent.UpdateLampsColors = function(wagon)
         local lamp_data = MEL.RecipeSpecific.SalonLampList[wagon:GetNW2Int("SalonLampType", 1)]
         local lamp_amount = lamp_data.int.glow.count
@@ -45,7 +57,7 @@ function RECIPE:Inject(ent)
                     end
 
                     local mean_color = (mean_color_sum / mean_count) / 255
-                    wagon:SetNW2Vector("lampD" .. mean_current_lamp_id, Vector(mean_color.r, mean_color.g ^ 3, mean_color.b ^ 3) * 255)
+                    setLampColor(wagon, mean_current_lamp_id, Vector(mean_color.r, mean_color.g ^ 3, mean_color.b ^ 3) * 255)
                     mean_color_sum, mean_count = Vector(), 0
                     mean_current_lamp_id = mean_current_lamp_id + 1
                 end
@@ -55,7 +67,7 @@ function RECIPE:Inject(ent)
         if lamp_data.light_color then
             local light_color = lamp_data.light_color
             for i = 11, 13 do
-                wagon:SetNW2Vector("lampD" .. i, Vector(light_color.r, light_color.g, light_color.b))
+                setLampColor(wagon, i, Vector(light_color.r, light_color.g, light_color.b))
             end
             return
         end
@@ -70,7 +82,7 @@ function RECIPE:Inject(ent)
 
             local mean_color = (mean_color_sum / #colors) / 255
             for i = 11, 13 do
-                wagon:SetNW2Vector("lampD" .. i, Vector(mean_color.r, mean_color.g ^ 3, mean_color.b ^ 3) * 255)
+                setLampColor(wagon, i, Vector(mean_color.r, mean_color.g ^ 3, mean_color.b ^ 3) * 255)
             end
         end
     end

@@ -69,17 +69,7 @@ local cabLights = {
 
 function RECIPE:Inject(ent)
     if SERVER then
-        if MEL.InjectIntoSpawnedEnt and ent.Lights and ent.Lights[10] then
-            ent:SetLightPower(10, false)
-            ent.Lights[10] = nil
-        end
-
-        MEL.InjectIntoServerFunction(ent, "Initialize", function(wagon)
-            if wagon.Lights and wagon.Lights[10] then
-                wagon:SetLightPower(10, false)
-                wagon.Lights[10] = nil
-            end
-        end, 1)
+        MEL._BackportClientLights(ent, {10})
     end
 
     if CLIENT then

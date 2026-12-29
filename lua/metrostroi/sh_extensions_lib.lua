@@ -830,6 +830,14 @@ local function inject(isBackports)
     MEL._LogInfo(Format("injected recipies in %f seconds", SysTime() - start_time))
 end
 
+local function injectBackports()
+    inject(true)
+    if SERVER then return end
+    -- Wagons already in view ran the Workshop Initialize before the recipes
+    -- installed their client lights. Fill in missing per-wagon state now.
+    for wagon in pairs(Metrostroi.SpawnedTrains) do MEL._InitBackportLights(wagon) end
+end
+
 if CLIENT then MEL.Language.Install() end
 discoverRecipies()
 -- injection logic
@@ -837,7 +845,7 @@ hook.Add("InitPostEntity", "MetrostroiExtensionsLibInject", function()
     -- just for backports
     if backportsNeeded then
         getEntTables()
-        inject(true)
+        injectBackports()
     end
 
     local function applyRecipes()
@@ -920,7 +928,7 @@ if CLIENT then
         MEL.ButtonmapButtonMappings = {}
         discoverRecipies()
         getEntTables()
-        if backportsNeeded then inject(true) end
+        if backportsNeeded then injectBackports() end
         inject()
         -- try to reload all spawned trains csents, lights and buttonmaps
         for ent, _ in pairs(Metrostroi.SpawnedTrains) do

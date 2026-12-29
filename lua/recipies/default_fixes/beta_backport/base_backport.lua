@@ -904,14 +904,7 @@ function RECIPE:Inject(ent, entclass)
             wagon.Systems = {}
             -- Initialize train systems
             wagon:InitializeSystems()
-            wagon.GlowingLights = {}
-            wagon.LightBrightness = {}
-            wagon.LightsOverride = {}
-            if wagon.Lights then
-                for i, lightData in pairs(wagon.Lights) do
-                    if lightData.changable then wagon.LightsOverride[i] = table.Copy(lightData) end
-                end
-            end
+            MEL._InitBackportLights(wagon)
 
             --wagon:EntIndex()
             wagon.PassengerModels = {"models/metrostroi/passengers/f1.mdl", "models/metrostroi/passengers/f2.mdl", "models/metrostroi/passengers/f3.mdl", "models/metrostroi/passengers/f4.mdl", "models/metrostroi/passengers/m1.mdl", "models/metrostroi/passengers/m2.mdl", "models/metrostroi/passengers/m4.mdl", "models/metrostroi/passengers/m5.mdl",}

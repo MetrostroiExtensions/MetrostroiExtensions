@@ -239,6 +239,41 @@ local function addMakeSpriteTexture()
     end
 end
 
+-- Workshop still calls SetLightPower from the server Think for lights now
+-- drawn by the client. Keep Lights intact (718 also uses it to mix colours).
+function MEL._BackportClientLights(ent, indices)
+    if MEL.InjectIntoSpawnedEnt then
+        ent.SetLightPower = MEL.EntTables[ent:GetClass()].SetLightPower
+        if not ent.GlowingLights then return end
+        for _, index in ipairs(indices) do
+            SafeRemoveEntity(ent.GlowingLights[index])
+            ent.GlowingLights[index] = nil
+        end
+        return
+    end
+
+    local clientLights = {}
+    for _, index in ipairs(indices) do clientLights[index] = true end
+    local original = ent.SetLightPower or MEL.EntTables.gmod_subway_base.SetLightPower
+    function ent:SetLightPower(index, ...)
+        if clientLights[index] then return end
+        return original(self, index, ...)
+    end
+end
+
+function MEL._InitBackportLights(wagon)
+    wagon.HiddenLamps = wagon.HiddenLamps or {}
+    wagon.Sprites = wagon.Sprites or {}
+    wagon.GlowingLights = wagon.GlowingLights or {}
+    wagon.LightBrightness = wagon.LightBrightness or {}
+    wagon.LightsOverride = wagon.LightsOverride or {}
+    for id, light in pairs(wagon.Lights or {}) do
+        if istable(light) and light.changable and not wagon.LightsOverride[id] then
+            wagon.LightsOverride[id] = table.Copy(light)
+        end
+    end
+end
+
 local function addSpawnedTrains()
     Metrostroi.SpawnedTrains = {}
     for k, ent in pairs(ents.GetAll()) do
