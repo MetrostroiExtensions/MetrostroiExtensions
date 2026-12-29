@@ -17,6 +17,33 @@ MEL.ClientPropsToReload = {} -- client props, injected with Metrostroi Extension
 MEL.RandomFields = {} -- all fields, that marked as random (first value is list eq. random) (key: entity class, value: {field_name, amount_of_entries})
 MEL.SpawnerConflicts = MEL.SpawnerConflicts or {} -- conflict/mutual-exclusion rules per spawner entity class
 local SpawnerC = include("metrostroi/extensions/constants/spawner.lua")
+
+-- Only opt in classes whose couplers need the extended placement logic.
+-- Leave the stock menu, permissions, limits and all other trains alone.
+function MEL.UseSpawnerCoupling(entclass)
+    if not SERVER then return end
+    local weapon = weapons.GetStored("gmod_tool")
+    local tools = weapon and weapon.Tool
+    local stock = tools and tools.train_spawner
+    if not stock or not stock.SpawnWagon or not tools.train_spawner_ext then return end
+
+    local registry = MEL.RecipeSpecific
+    registry.SpawnerCoupling = registry.SpawnerCoupling or {}
+    registry.SpawnerCoupling[entclass] = true
+    if stock.MELOriginalSpawnWagon then return end
+
+    local original = stock.SpawnWagon
+    stock.MELOriginalSpawnWagon = original
+    function stock:SpawnWagon(trace)
+        local enabled = MEL.RecipeSpecific.SpawnerCoupling
+        local head = self.Train.Spawner.head or self.Train.ClassName
+        if enabled and enabled[head] then
+            return tools.train_spawner_ext.SpawnWagon(self, trace, true)
+        end
+        return original(self, trace)
+    end
+end
+
 local function getSpawnerEntclass(ent_or_entclass)
     local ent_class = MEL.GetEntclass(ent_or_entclass)
     -- TODO: HasValue is slow, needs refactor
@@ -116,6 +143,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
         if isfunction(random_field_data) then random_data.callback = random_field_data end
         if field_type == SpawnerC.TYPE_LIST then
             random_data.elements_length = #field_data.Elements
+            random_data.perConsist = field_data.RandomPerConsist
         elseif field_type == SpawnerC.TYPE_SLIDER then
             random_data.min = field_data.Min
             random_data.max = field_data.Max

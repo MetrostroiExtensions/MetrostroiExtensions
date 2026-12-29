@@ -452,15 +452,24 @@ local function processRandomField(wagon, entclass, custom, name, data)
     local field_in_spawner = custom or (MEL.FindSpawnerField(entclass, name) ~= nil)
     if data.type_ == "List" then
         local elements_length = data.elements_length
-        local value = wagon:GetNW2Int(name, 1)
-        if not field_in_spawner or value == 1 then
-            if data.distribution then
+        -- A shared choice only lives for one spawn or whole-train edit. Keep
+        -- the original "Random" setting intact for the next use of the tool.
+        local choices = data.perConsist and wagon.MELConsistChoices
+        -- Initialize also calls TrainSpawnerUpdate, before the tool has
+        -- supplied settings. Don't roll a hidden field once per car there.
+        if data.perConsist and not choices and not field_in_spawner then return end
+        local value = field_in_spawner and wagon:GetNW2Int(name, 1) or 1
+        if value == 1 then
+            if choices and choices[name] then
+                value = choices[name]
+            elseif data.distribution then
                 value = MEL.Helpers.getWeightedRandomValue(data.distribution) + 1 -- +1 cause first is random, and we dont include it in distribution table
             elseif data.callback then
                 value = data.callback(wagon, elements_length)
             else
                 value = math.random(2, elements_length)
             end
+            if choices then choices[name] = value end
         end
 
         wagon:SetNW2Int(name, value - 1)
