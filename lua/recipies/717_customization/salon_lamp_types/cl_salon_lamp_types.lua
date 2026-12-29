@@ -18,6 +18,31 @@ local MODELS_ROOT = "models/metrostroi_train/81-717/"
 local MAX_GLOW_COUNT = 48
 local COLOR_WHITE = Vector(255, 255, 255)
 local logError = MEL.LogErrorFactory()
+local lampKeys = {}
+
+local function makeLampKeys(i)
+    local keys = {
+        glow = "salon_lamps_glow" .. i,
+        anim = "SalonLamp" .. i,
+        enabled = "SalonLampEnabled" .. i,
+        color = "SalonLampColor" .. i
+    }
+    lampKeys[i] = keys
+    return keys
+end
+
+local function getLampColor(wagon, colors, i, key)
+    -- NW2 can arrive after the glow appears. Compare the raw components,
+    -- since Color may round them when it constructs a new colour.
+    local v = wagon:GetNW2Vector(key)
+    local cached = colors[i]
+    if not cached or v.x ~= cached.x or v.y ~= cached.y or v.z ~= cached.z then
+        cached = {x = v.x, y = v.y, z = v.z, color = Color(v.x, v.y, v.z)}
+        colors[i] = cached
+    end
+    return cached.color
+end
+
 local function getLampData(wagon)
     local lamp_data = MEL.RecipeSpecific.SalonLampList[wagon:GetNW2Int("SalonLampType", 1)]
     if MEL.Helpers.Is717(wagon:GetClass()) then
@@ -74,7 +99,8 @@ function RECIPE:Inject(ent, entclass)
 
     for i = 1, MAX_GLOW_COUNT do
         -- first two glows always used (first one is emergency lighting, second one is main lighting)
-        MEL.NewClientProp(ent, "salon_lamps_glow" .. i, {
+        local keys = lampKeys[i] or makeLampKeys(i)
+        MEL.NewClientProp(ent, keys.glow, {
             model = MODELS_ROOT .. "lamps/lamp_typ1.mdl",
             pos = vector_origin,
             ang = angle_zero,
@@ -154,20 +180,38 @@ function RECIPE:Inject(ent, entclass)
         end
     end
 
+    local base = MEL.EntTables.gmod_subway_base
+    local defaultSmooth = base and base.ShowHideSmooth
     MEL.InjectIntoClientFunction(ent, "Think", function(wagon)
-        local lamp_data = getLampData(wagon)
-        local glow_data = lamp_data.glow
+        local glow_data = getGlowData(wagon)
         if glow_data.count == 1 then
             local emergencyLights = wagon:GetPackedBool("EmergencyLights")
             local mainLights = wagon:GetPackedBool("MainLights")
             wagon:ShowHide("salon_lamps_glow1", emergencyLights and not mainLights)
             wagon:ShowHide("salon_lamps_glow2", mainLights)
         else
+            local colors = wagon._MELSalonLampColors
+            if not colors then
+                colors = {}
+                wagon._MELSalonLampColors = colors
+            end
+            local models = wagon.ClientEnts
+            local customSmooth = wagon.ShowHideSmooth ~= defaultSmooth
             for i = 1, glow_data.count do
-                local color_vector = wagon:GetNW2Vector("SalonLampColor" .. i)
-                local color = Color(color_vector.x, color_vector.y, color_vector.z)
-                local state = wagon:Animate("SalonLamp" .. i, wagon:GetPackedBool("SalonLampEnabled" .. i) and 1 or 0, 0, 1, 6, false)
-                wagon:ShowHideSmooth("salon_lamps_glow" .. i, state, color)
+                local keys = lampKeys[i] or makeLampKeys(i)
+                -- Even with no model, the stock method needs a non-nil colour
+                -- to refresh Hidden.anim when the brightness is already zero.
+                local color = color_white
+                -- Custom hooks may use or modify the colour even at zero brightness.
+                if customSmooth then
+                    local v = wagon:GetNW2Vector(keys.color)
+                    color = Color(v.x, v.y, v.z)
+                end
+                local state = wagon:Animate(keys.anim, wagon:GetPackedBool(keys.enabled) and 1 or 0, 0, 1, 6, false)
+                if not customSmooth and (state ~= 0 or models and IsValid(models[keys.glow])) then
+                    color = getLampColor(wagon, colors, i, keys.color)
+                end
+                wagon:ShowHideSmooth(keys.glow, state, color)
             end
         end
     end, 1)

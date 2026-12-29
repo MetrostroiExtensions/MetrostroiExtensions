@@ -99,6 +99,18 @@ function MEL._ApplySystemRecipes()
     end
 end
 
+local unpackResults = unpack or table.unpack
+
+-- Most hooks return nothing. Keep the old table length semantics for multiple
+-- results (including nil holes), without allocating on the common path.
+local function captureReturn(...)
+    local count = select("#", ...)
+    if count == 0 or count == 1 and (...) ~= MEL.Return then return end
+    local results = {...}
+    local n = #results
+    if n > 0 and results[n] == MEL.Return then return results, n - 1 end
+end
+
 -- Shared by GLua and the isolated LuaJIT state of each wagon.
 function MEL._BuildInject(targetFunction, priorities)
     local override = priorities[0]
@@ -130,29 +142,8 @@ function MEL._BuildInject(targetFunction, priorities)
             local level = beforeStack[i]
             for j = 1, #level do
                 local fn = level[j]
-                local rets = {
-                    fn(wagon, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8) -- unavoidable allocation :(
-                }
-
-                local n = #rets
-                if n > 0 and rets[n] == MEL.Return then
-                    -- Return all but last
-                    if n == 1 then
-                        return
-                    elseif n == 2 then
-                        return rets[1]
-                    elseif n == 3 then
-                        return rets[1], rets[2]
-                    elseif n == 4 then
-                        return rets[1], rets[2], rets[3]
-                    elseif n == 5 then
-                        return rets[1], rets[2], rets[3], rets[4]
-                    else
-                        -- fallback for >5 returns (really rare)
-                        return unpack(rets, 1, n - 1)
-                    end
-                end
-                -- else: continue
+                local results, n = captureReturn(fn(wagon, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8))
+                if results then return unpackResults(results, 1, n) end
             end
         end
 
@@ -161,23 +152,8 @@ function MEL._BuildInject(targetFunction, priorities)
             local level = afterStack[i]
             for j = 1, #level do
                 local fn = level[j]
-                local rets = {fn(wagon, returnValue, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)}
-                local n = #rets
-                if n > 0 and rets[n] == MEL.Return then
-                    if n == 1 then
-                        return
-                    elseif n == 2 then
-                        return rets[1]
-                    elseif n == 3 then
-                        return rets[1], rets[2]
-                    elseif n == 4 then
-                        return rets[1], rets[2], rets[3]
-                    elseif n == 5 then
-                        return rets[1], rets[2], rets[3], rets[4]
-                    else
-                        return unpack(rets, 1, n - 1)
-                    end
-                end
+                local results, n = captureReturn(fn(wagon, returnValue, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8))
+                if results then return unpackResults(results, 1, n) end
             end
         end
         return returnValue

@@ -38,7 +38,7 @@ end
 local function _markButtonMapForReload(ent, buttonmap_name)
     local ent_class = MEL.GetEntclass(ent)
     if not MEL._UpdatedButtonmaps[ent_class] then MEL._UpdatedButtonmaps[ent_class] = {} end
-    table.insert(MEL._UpdatedButtonmaps[ent_class], buttonmap_name)
+    MEL._MarkForReload(MEL._UpdatedButtonmaps[ent_class], buttonmap_name)
 end
 
 function MEL.AddToSyncTable(ent, sync_key)
@@ -144,7 +144,8 @@ end
 function MEL._OverrideHidePanel(ent)
     if SERVER then return end
     function ent.HidePanel(wagon, kp, hide)
-        if MEL.HidePanelOverrides[MEL.GetEntclass(wagon)] and MEL.HidePanelOverrides[MEL.GetEntclass(wagon)][kp] then hide = MEL.HidePanelOverrides[MEL.GetEntclass(wagon)][kp](wagon) end
+        local overrides = MEL.HidePanelOverrides[MEL.GetEntclass(wagon)]
+        if overrides and overrides[kp] then hide = overrides[kp](wagon) end
         if hide and not wagon.HiddenPanels[kp] then
             wagon.HiddenPanels[kp] = true
             if wagon.ButtonMap[kp].props then

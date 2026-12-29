@@ -30,12 +30,31 @@ function MEL.AddToModelPrecacheTable(model)
     if not MEL.ModelPrecacheTable[model] then MEL.ModelPrecacheTable[model] = model end
 end
 
+-- The same recipe runs for a class and again for every existing wagon.
+-- Keep public reload lists ordered arrays. Replacing a list on reload also
+-- discards its index without keeping the old list alive.
+local reloadIndices = setmetatable({}, {__mode = "k"})
+function MEL._MarkForReload(list, name)
+    local positions = reloadIndices[list]
+    if not positions then
+        positions = {}
+        for i, value in ipairs(list) do positions[value] = i end
+        reloadIndices[list] = positions
+    end
+    local index = positions[name]
+    if index and list[index] == name then return end
+    local nextIndex = #list + 1
+    list[nextIndex] = name
+    positions[name] = nextIndex
+end
+
 function MEL._OverrideAnimate(ent)
     function ent.Animate(wagon, clientProp, value, min, max, speed, damping, stickyness)
         local id = clientProp
-        -- maybe reuse old function and just unpack our overrides into it?
-        if MEL.AnimateOverrides[MEL.GetEntclass(wagon)] and MEL.AnimateOverrides[MEL.GetEntclass(wagon)][id] then
-            local override = MEL.AnimateOverrides[MEL.GetEntclass(wagon)][id]
+        local class = MEL.GetEntclass(wagon)
+        local overrides = MEL.AnimateOverrides[class]
+        local override = overrides and overrides[id]
+        if override then
             if isfunction(override) then override = override(wagon) end
             min = override[1]
             max = override[2]
@@ -48,10 +67,8 @@ function MEL._OverrideAnimate(ent)
         if not min or not max or not speed then
             return
         end]]
-        if MEL.AnimateValueOverrides[MEL.GetEntclass(wagon)] and MEL.AnimateValueOverrides[MEL.GetEntclass(wagon)][id] then
-            local value_callback = MEL.AnimateValueOverrides[MEL.GetEntclass(wagon)][id]
-            value = value_callback(wagon)
-        end
+        local values = MEL.AnimateValueOverrides[class]
+        if values and values[id] then value = values[id](wagon) end
 
         local anims = wagon.Anims
         if not anims then return end
@@ -288,7 +305,8 @@ end
 function MEL._OverrideShowHide(ent)
     if SERVER then return end
     function ent.ShowHide(wagon, clientProp, value, over)
-        if MEL.ShowHideOverrides[MEL.GetEntclass(wagon)] and MEL.ShowHideOverrides[MEL.GetEntclass(wagon)][clientProp] then value = MEL.ShowHideOverrides[MEL.GetEntclass(wagon)][clientProp](wagon) end
+        local overrides = MEL.ShowHideOverrides[MEL.GetEntclass(wagon)]
+        if overrides and overrides[clientProp] then value = overrides[clientProp](wagon) end
         if wagon.Hidden.override[clientProp] then return end
         if wagon.Hidden.mel and wagon.Hidden.mel[clientProp] ~= nil then
             wagon.Hidden.mel[clientProp] = value == true
@@ -367,8 +385,11 @@ function MEL._OverrideSetLightPower(ent)
         if wagon.HiddenLamps and wagon.HiddenLamps[index] then return end
         local lightData = wagon.LightsOverride and wagon.LightsOverride[index] or wagon.Lights[index]
         if not lightData then return end
-        if MEL.SetLightPowerPowerOverrides[MEL.GetEntclass(wagon)] and MEL.SetLightPowerPowerOverrides[MEL.GetEntclass(wagon)][index] then power = MEL.SetLightPowerPowerOverrides[MEL.GetEntclass(wagon)][index](wagon) end
-        if MEL.SetLightPowerBrightnessOverrides[MEL.GetEntclass(wagon)] and MEL.SetLightPowerBrightnessOverrides[MEL.GetEntclass(wagon)][index] then brightness = MEL.SetLightPowerBrightnessOverrides[MEL.GetEntclass(wagon)][index](wagon) end
+        local class = MEL.GetEntclass(wagon)
+        local powerOverrides = MEL.SetLightPowerPowerOverrides[class]
+        if powerOverrides and powerOverrides[index] then power = powerOverrides[index](wagon) end
+        local brightnessOverrides = MEL.SetLightPowerBrightnessOverrides[class]
+        if brightnessOverrides and brightnessOverrides[index] then brightness = brightnessOverrides[index](wagon) end
         brightness = brightness or 1
         if lightData[1] == "glow" or lightData[1] == "light" then
             if lightData.panel and not wagon.SpritesEnabled or lightData.aa and wagon.AAEnabled then return end

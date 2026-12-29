@@ -15,6 +15,13 @@
 
 MEL.DefineRecipe("salon_lamp_types", "717_714")
 local COLOR_WHITE = Vector(255, 255, 255)
+local enabledKeys = {}
+
+local function lampCount(wagon, profile)
+    -- A derived car can inherit another class's Think or UpdateLampsColors.
+    local part = string.find(wagon:GetClass(), "717", 1, true) and profile.head or profile.int
+    return part.glow.count
+end
 
 function RECIPE:Inject(ent, entclass)
     local serverLights = Metrostroi.Version <= 1537278077 and MEL.Helpers.IsSPB(entclass)
@@ -31,8 +38,8 @@ function RECIPE:Inject(ent, entclass)
 
     ent.UpdateLampsColors = function(wagon)
         local lamp_data = MEL.RecipeSpecific.SalonLampList[wagon:GetNW2Int("SalonLampType", 1)]
-        local lamp_amount = lamp_data.int.glow.count
-        if string.find(wagon:GetClass(), "717") then lamp_amount = lamp_data.head.glow.count end
+        local lamp_amount = lampCount(wagon, lamp_data)
+        wagon._MELSalonLampState = nil
         if not wagon.SalonLamps then
             wagon.SalonLamps = {
                 broken = {}
@@ -89,31 +96,49 @@ function RECIPE:Inject(ent, entclass)
 
     MEL.InjectIntoServerFunction(ent, "Think", function(wagon)
         local lamp_data = MEL.RecipeSpecific.SalonLampList[wagon:GetNW2Int("SalonLampType", 1)]
-        local lamp_amount = lamp_data.int.glow.count
-        if string.find(wagon:GetClass(), "717") then lamp_amount = lamp_data.head.glow.count end
-        local emergencyLights = wagon.Panel.EmergencyLights > 0
-        local mainLights = wagon.Panel.MainLights > 0.0
+        local lamp_amount = lampCount(wagon, lamp_data)
+        local panel = wagon.Panel
+        local emergencyLights = panel.EmergencyLights > 0
+        local mainLights = panel.MainLights > 0
         wagon:SetPackedBool("EmergencyLights", emergencyLights)
         wagon:SetPackedBool("MainLights", mainLights)
-        if lamp_amount == 1 then return end
+        if lamp_amount == 1 then
+            wagon._MELSalonLampState = nil
+            return
+        end
         local Ip = lamp_data.emergency_Ip or 1
-        if not wagon.SalonLamps then
-            wagon.SalonLamps = {
-                broken = {}
-            }
+        local lamps = wagon.SalonLamps
+        if not lamps then
+            lamps = {broken = {}}
+            wagon.SalonLamps = lamps
         end
 
+        -- A fresh network table or lamp profile needs a full write, even for
+        -- lamps that start off. Keep the timers independent of this cache.
+        local state = wagon._MELSalonLampState
+        local netData = wagon._NetData
+        if not state or state.lamps ~= lamps or state.profile ~= lamp_data or state.net ~= netData or state.count ~= lamp_amount then
+            state = {lamps = lamps, profile = lamp_data, net = netData, count = lamp_amount}
+            wagon._MELSalonLampState = state
+        end
+
+        -- Auto Refresh can replace this closure while the wagon keeps its state.
+        for i = #enabledKeys + 1, lamp_amount do enabledKeys[i] = "SalonLampEnabled" .. i end
+        local now = CurTime()
+        local readBool = wagon.GetNW2Bool
         for i = 1, lamp_amount do
             if mainLights or emergencyLights and math.ceil((i + Ip) % Ip) == 1 then
-                if not wagon.SalonLamps[i] and not wagon.SalonLamps.broken[i] then wagon.SalonLamps[i] = CurTime() + math.Rand(0.1, math.Rand(0.5, 2)) end
+                if not lamps[i] and not lamps.broken[i] then lamps[i] = now + math.Rand(0.1, math.Rand(0.5, 2)) end
             else
-                wagon.SalonLamps[i] = nil
+                lamps[i] = nil
             end
 
-            if wagon.SalonLamps[i] and CurTime() - wagon.SalonLamps[i] > 0 then
-                wagon:SetPackedBool("SalonLampEnabled" .. i, true)
-            else
-                wagon:SetPackedBool("SalonLampEnabled" .. i, false)
+            local enabled = lamps[i] and now > lamps[i] or false
+            local key = enabledKeys[i]
+            -- A different addon may have rewritten the networked flag.
+            if state[i] ~= enabled or readBool and readBool(wagon, key, not enabled) ~= enabled then
+                wagon:SetPackedBool(key, enabled)
+                state[i] = enabled
             end
         end
     end)

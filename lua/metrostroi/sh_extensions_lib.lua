@@ -20,6 +20,7 @@ end
 if not MetrostroiExtensionsLib then MetrostroiExtensionsLib = {} end
 MEL = MetrostroiExtensionsLib -- alias. 23 symbols vs 3. and we name it MetrostroiExtensionLib because there is fly's old Metrostroi Extensions.
 local MEL_DEBUG_CONVAR = CreateConVar("metrostroi_ext_debug", 0, {FCVAR_ARCHIVE, FCVAR_REPLICATED,}, "Metrostroi Extensions Debug mode status. See https://metrostroiextensions.github.io/MetrostroiExtensions/recipe_basics/#debug- for more info.", 0, 1)
+local fastLoad = SERVER and CreateConVar("metrostroi_ext_fast_load", 0, FCVAR_ARCHIVE, "Compile self-contained recipes directly on the server. Disabled in debug mode.", 0, 1)
 MEL.IsDebug = function()
     return MEL_DEBUG_CONVAR:GetBool() -- helps with autoreload, but may introduce problems. Disable in production!
 end
@@ -58,10 +59,10 @@ local function printPrefix()
     end
 end
 
-local function logDebug(msg)
+local function logDebug(format, ...)
     if MEL.IsDebug() then
         printPrefix()
-        MsgC(DEBUG_COLOR, "Debug: ", msg, "\n")
+        MsgC(DEBUG_COLOR, "Debug: ", Format(format, ...), "\n")
     end
 end
 
@@ -279,6 +280,18 @@ local scopes = {
     ["cl_"] = true,
 }
 
+local function emptyInject() end
+
+-- Direct compilation does not set GMod's relative include directory or
+-- register a file for Auto Refresh. Keep the engine loader for those cases.
+local function compileRecipe(filename)
+    if not fastLoad or not fastLoad:GetBool() or MEL.IsDebug() or CURRENT_SCOPE == "ts" then return end
+    local source = file.Read(filename, "LUA")
+    if not source or source:find("include", 1, true) or source:find("AddCSLuaFile", 1, true) or source:find("CompileFile", 1, true) then return end
+    local chunk = CompileString(source, "lua/" .. filename, false)
+    if isfunction(chunk) then return chunk end
+end
+
 local function loadRecipe(filename)
     local File = string.GetFileFromFilename(filename)
     -- RECIPE is a legacy global. Clear it before every include so a malformed
@@ -294,7 +307,8 @@ local function loadRecipe(filename)
     if SERVER and (CURRENT_SCOPE == "sh" or CURRENT_SCOPE == "cl") then AddCSLuaFile(filename) end
 
     local includeOk, includeError = xpcall(function()
-        include(filename)
+        local chunk = compileRecipe(filename)
+        if chunk then chunk() else include(filename) end
         if CURRENT_SCOPE == "ts" then
             assert(RECIPE and type(RECIPE.InjectSystem) == "function", "expected DefineRecipe and RECIPE:InjectSystem()")
         end
@@ -330,13 +344,13 @@ local function loadRecipe(filename)
     local recipe_file_name = string.sub(File, 1, string.find(File, "%.lua") - 1)
     if scopes[string.sub(File, 1, 3)] then recipe_file_name = string.sub(File, 4, string.find(File, "%.lua") - 1) end
     if RECIPE.Name ~= recipe_file_name then MEL._LogWarning(Format("recipe \"%s\" file name and name defined in DefineRecipe (%s) differs. Consider renaming your file.", recipe_file_name, RECIPE.Name)) end
-    logDebug(Format("[%s] loading recipe %s from %s", RECIPE.Scope, RECIPE.ClassName, filename))
+    logDebug("[%s] loading recipe %s from %s", RECIPE.Scope, RECIPE.ClassName, filename)
     RECIPE.Description = RECIPE.Description or "No description"
     RECIPE.Specific = {}
     RECIPE.Init = RECIPE.Init or function() end
     RECIPE.BeforeInject = RECIPE.BeforeInject or function() end
     RECIPE.InjectNeeded = RECIPE.InjectNeeded or function() return true end
-    RECIPE.Inject = RECIPE.Inject or function() end
+    RECIPE.Inject = RECIPE.Inject or emptyInject
     RECIPE.InjectSystem = RECIPE.InjectSystem or function() end
     RECIPE.InjectSpawner = RECIPE.InjectSpawner or function() end
     if not MEL.Recipes[RECIPE.ClassName] then MEL.Recipes[RECIPE.ClassName] = {} end
@@ -367,7 +381,7 @@ local function discoverRecipies()
         end
 
         local ok, err = xpcall(function()
-            loadRecipe(recipe_file, scope)
+            loadRecipe(recipe_file)
         end, debug.traceback)
         if not ok then
             -- A broken recipe must not prevent the remaining recipes from
@@ -378,7 +392,7 @@ local function discoverRecipies()
         end
     end
 
-    MEL._LogInfo(Format("loaded %d recipies", #table.GetKeys(MEL.Recipes)))
+    MEL._LogInfo(Format("loaded %d recipies", table.Count(MEL.Recipes)))
 end
 
 local prefixes = {
@@ -579,9 +593,7 @@ end
 
 local function injectFunction(key, tbl)
     if not MEL.FunctionInjectStack[key] then return end
-    local builedInjects = {}
-    -- yep, this is O(N^2). funny, cause there is probably better way to achieve priority system
-    -- TODO: probably optimize it - it will cause problems if there would be a lot of ents and systems
+    local builtInjects = {}
     for functionName, priorities in pairs(MEL.FunctionInjectStack[key]) do
         -- check for missing function from some table
         if not tbl[functionName] then
@@ -592,23 +604,24 @@ local function injectFunction(key, tbl)
         if not MEL.FunctionDefaults[key] then MEL.FunctionDefaults[key] = {} end
         if not MEL.FunctionDefaults[key][functionName] then MEL.FunctionDefaults[key][functionName] = tbl[functionName] end
         local targetFunction = MEL.FunctionDefaults[key][functionName]
-        local buildedInject = MEL._BuildInject(targetFunction, priorities)
-        builedInjects[functionName] = buildedInject
-        tbl[functionName] = buildedInject
-        -- regenerate buttonmap props
-        if CLIENT and key ~= "gmod_subway_base" and not string.StartsWith(key, "sys_") then
-            Metrostroi.GenerateClientProps(tbl)
-            MEL._reloadButtonMapProps(tbl)
-        end
+        local wrapped = MEL._BuildInject(targetFunction, priorities)
+        builtInjects[functionName] = wrapped
+        tbl[functionName] = wrapped
     end
 
     if string.StartsWith(key, "sys_") then return end
+    -- Generate once after all methods are installed, before replaying the
+    -- initialization callbacks of wagons that were already in view.
+    if CLIENT and key ~= "gmod_subway_base" and next(builtInjects) then
+        Metrostroi.GenerateClientProps(tbl)
+        MEL._reloadButtonMapProps(tbl)
+    end
     -- FIXME: can we actually reinject after injecting all functions? this would save a lot of iterations
     for ent, _ in pairs(Metrostroi.SpawnedTrains) do
         if ent:GetClass() ~= key then continue end
         -- reinject functions on already spawned wagons
-        for functionName, buildedInject in pairs(builedInjects) do
-            ent[functionName] = buildedInject
+        for functionName, wrapped in pairs(builtInjects) do
+            ent[functionName] = wrapped
         end
 
         -- call all Initialize injects on client
@@ -636,6 +649,31 @@ local function finishSpawnerChanges()
     MEL._LoadHelpers()
     MEL.BuildingSpawner = false
     if CLIENT then MEL.Language.RefreshTrains() end
+end
+
+-- GMod replaces the iterator's backing array when an entity is created or
+-- removed. Reuse its class index only while that same snapshot is current.
+local function createEntityLookup()
+    local snapshot, byClass
+    local empty = {}
+    return function(class)
+        local iter, entities, first = ents.Iterator()
+        if not istable(entities) or entities ~= snapshot then
+            local index = {}
+            for _, ent in iter, entities, first do
+                if not IsValid(ent) then continue end
+                local key = ent:GetClass()
+                local bucket = index[key]
+                if not bucket then
+                    bucket = {}
+                    index[key] = bucket
+                end
+                bucket[#bucket + 1] = ent
+            end
+            snapshot, byClass = entities, index
+        end
+        return byClass[class] or empty
+    end
 end
 
 local function inject(isBackports)
@@ -677,6 +715,7 @@ local function inject(isBackports)
     end
 
     if isBackports then table.sort(MEL.InjectStack, function(a, b) return (a.BackportPriority or 9999) < (b.BackportPriority or 9999) end) end
+    local entitiesForClass = createEntityLookup()
     for _, recipe in pairs(MEL.InjectStack) do
         if isBackports and not recipe.BackportPriority then -- we do this cause all backports recipies will be in start of table
             finishSpawnerChanges()
@@ -687,21 +726,19 @@ local function inject(isBackports)
             continue
         end
 
-        logDebug(Format("[%s] injecting recipe %s", recipe.Scope, recipe.ClassName))
+        logDebug("[%s] injecting recipe %s", recipe.Scope, recipe.ClassName)
         -- call Inject method on every ent that recipe changes
         xpcall(function()
             for _, entclass in pairs(MEL.GetEntsByTrainType(recipe.TrainType)) do
                 if not MEL.EntTables[entclass] then continue end
                 if recipe:InjectNeeded(entclass) then
                     recipe:InjectSpawner(entclass)
+                    if recipe.Inject == emptyInject then continue end
                     recipe:Inject(MEL.EntTables[entclass], entclass)
-                    -- call Inject method on all alredy spawned ent that recipe changes (for example, if we are loaded on server where trains were already spawned)
-                    -- mark this call of inject as for entity (needed for InjectInto*Function)
                     MEL.InjectIntoSpawnedEnt = true
-                    -- yup, this is slow
-                    for _, ent in ents.Iterator() do
-                        if ent:GetClass() ~= entclass then continue end
-                        recipe:Inject(ent, entclass)
+                    for _, ent in ipairs(entitiesForClass(entclass)) do
+                        -- An earlier callback in this bucket can remove a sibling.
+                        if IsValid(ent) then recipe:Inject(ent, entclass) end
                     end
 
                     MEL.InjectIntoSpawnedEnt = false
@@ -794,7 +831,7 @@ local function inject(isBackports)
             local queueStart = SysTime()
             local queueIdx = MEL._PrecacheQueueIdx or 1
             MEL._PrecacheQueueIdx = queueIdx
-            logDebug(Format("Queued precaching of %d models and %d light materials...", modelCount, lightMatCount))
+            logDebug("Queued precaching of %d models and %d light materials...", modelCount, lightMatCount)
 
             hook.Add("Think", "MEL_PrecacheQueue", function()
                 local frameStart = SysTime()
@@ -819,7 +856,7 @@ local function inject(isBackports)
                     hook.Remove("Think", "MEL_PrecacheQueue")
                     MEL._PrecacheQueue = nil
                     MEL._PrecacheQueueIdx = nil
-                    logDebug(Format("Finished background precaching in %.2f seconds", SysTime() - queueStart))
+                    logDebug("Finished background precaching in %.2f seconds", SysTime() - queueStart)
                 end
             end)
         end

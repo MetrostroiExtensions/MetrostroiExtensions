@@ -54,6 +54,13 @@ MEL.UpdateRotation(wagon, "item", function(w) return w.rotation end)
 wagon.ClientProps.item.callback(wagon, prop)
 assert(prop.pos == 42 and prop.ang == 30)
 assert(MEL.ClientPropsToReload.test.variant[1] == "item")
+MEL.MarkClientPropForReload(wagon, {"item", "other", "item"}, {"variant", "second"})
+for _, list in pairs(MEL.ClientPropsToReload.test) do
+    assert(#list == 2 and list[1] == "item" and list[2] == "other")
+end
+MEL.ClientPropsToReload = {}
+MEL.MarkClientPropForReload(wagon, "item", "variant")
+assert(#MEL.ClientPropsToReload.test.variant == 1)
 wagon.rotation = 90
 wagon.ClientProps.item.callback(wagon, prop)
 assert(prop.ang == 90)
@@ -119,4 +126,37 @@ MEL.GetSpawnerElementIndex = function(class, field, id)
 end
 assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
 assert(not MEL.IsSpawnerSelected(wagon, "BodyType", "Late"))
+
+local mvm = "gmod_subway_81-717_mvm_custom"
+local lvz = "gmod_subway_81-717_lvz_custom"
+local expected = "head"
+MEL.GetSpawnerElementIndex = function(class)
+    assert(class == expected)
+    return 3
+end
+-- Families can be edited in place by another recipe. The field offset
+-- always comes from the source car, even when the spawner is redirected.
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.TrainFamilies["717_714_mvm"] = {"head"}
+expected = mvm
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.TrainFamilies["717_714_mvm"][1] = "other"
+MEL.TrainFamilies["717_714_lvz"] = {"head"}
+expected = lvz
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.TrainFamilies["717_714_mvm"][1] = "head"
+expected = mvm
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.TrainFamilies["717_714_lvz"][2] = mvm
+expected = lvz
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.TrainFamilies["717_714_mvm"] = {}
+MEL.TrainFamilies["717_714_lvz"] = {}
+expected = "head"
+assert(MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+MEL.GetRealSpawnerValue = function(ent, field, source)
+    assert(ent == wagon and field == "BodyType" and source == "head")
+    return 2
+end
+assert(not MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
 print("Client prop rule tests passed")

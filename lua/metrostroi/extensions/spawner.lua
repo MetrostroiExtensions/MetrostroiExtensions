@@ -44,12 +44,30 @@ function MEL.UseSpawnerCoupling(entclass)
     end
 end
 
+local mvmIndex, lvzIndex = {}, {}
+
+local function inFamily(members, index, class)
+    if not members then return false end
+    -- Recipes can extend or replace a family. Validate cached membership and
+    -- never cache a miss, so later additions remain visible.
+    local key = index[class]
+    if key ~= nil and members[key] == class then return true end
+    for k, member in pairs(members) do
+        if member == class then
+            index[class] = k
+            return true
+        end
+    end
+    return false
+end
+
 local function getSpawnerEntclass(ent_or_entclass)
-    local ent_class = MEL.GetEntclass(ent_or_entclass)
-    -- TODO: HasValue is slow, needs refactor
-    if table.HasValue(MEL.TrainFamilies["717_714_mvm"], ent_class) then ent_class = "gmod_subway_81-717_mvm_custom" end
-    if table.HasValue(MEL.TrainFamilies["717_714_lvz"], ent_class) then ent_class = "gmod_subway_81-717_lvz_custom" end
-    return ent_class
+    local class = isstring(ent_or_entclass) and ent_or_entclass or MEL.GetEntclass(ent_or_entclass)
+    local families = MEL.TrainFamilies
+    -- Preserve both redirects in order even if an addon overlaps the families.
+    if inFamily(families["717_714_mvm"], mvmIndex, class) then class = "gmod_subway_81-717_mvm_custom" end
+    if inFamily(families["717_714_lvz"], lvzIndex, class) then class = "gmod_subway_81-717_lvz_custom" end
+    return class
 end
 
 function MEL.FindSpawnerField(ent_or_entclass, field_name)
@@ -73,7 +91,7 @@ end
 local function addToReloadTable(ent_class, clientprop_name_or_names, field_name)
     if not MEL.ClientPropsToReload[ent_class][field_name] then MEL.ClientPropsToReload[ent_class][field_name] = {} end
     if isstring(clientprop_name_or_names) then
-        table.insert(MEL.ClientPropsToReload[ent_class][field_name], clientprop_name_or_names)
+        MEL._MarkForReload(MEL.ClientPropsToReload[ent_class][field_name], clientprop_name_or_names)
     elseif istable(clientprop_name_or_names) then
         for _, clientprop_name in pairs(clientprop_name_or_names) do
             addToReloadTable(ent_class, clientprop_name, field_name)
@@ -243,8 +261,18 @@ function MEL.GetMappingValue(ent_or_entclass, field_name, element)
 end
 
 function MEL.IsRandomField(ent_or_entclass, field_name)
-    local ent_class = MEL.GetEntclass(ent_or_entclass)
-    return MEL.RandomFields[ent_class] and MEL.RandomFields[ent_class][field_name] and true or false
+    local class = isstring(ent_or_entclass) and ent_or_entclass or MEL.GetEntclass(ent_or_entclass)
+    local fields = MEL.RandomFields[class]
+    return fields and fields[field_name] and true or false
+end
+
+local function readSpawnerValue(ent, field_name, source_class)
+    local value = ent:GetNW2Int(field_name)
+    if not value then MEL._LogError(Format("field with name %s doesn't exists in %s. Perhaps a typo?", field_name, MEL.GetEntclass(ent))) end
+    if MEL.IsRandomField(source_class, field_name) then
+        value = value + 1 -- first value is "random"
+    end
+    return value
 end
 
 function MEL.GetRealSpawnerValue(ent, field_name, source_class)
@@ -253,14 +281,10 @@ function MEL.GetRealSpawnerValue(ent, field_name, source_class)
         return
     end
 
-    local ent_class = MEL.GetEntclass(ent)
-    local value = ent:GetNW2Int(field_name)
-    if not value then MEL._LogError(Format("field with name %s doesn't exists in %s. Perhaps a typo?", field_name, ent_class)) end
-    if MEL.IsRandomField(source_class or ent_class, field_name) then
-        value = value + 1 -- first value - is "random"
-    end
-    return value
+    return readSpawnerValue(ent, field_name, source_class or MEL.GetEntclass(ent))
 end
+
+local defaultSpawnerValue = MEL.GetRealSpawnerValue
 
 -- An interim car may use the head car's spawner and random-field layout.
 function MEL.IsSpawnerSelected(ent, field_name, element, source_class)
@@ -269,9 +293,14 @@ function MEL.IsSpawnerSelected(ent, field_name, element, source_class)
         return
     end
 
-    local ent_class = MEL.GetEntclass(ent)
-    local value = MEL.GetRealSpawnerValue(ent, field_name, source_class)
-    return value == MEL.GetMappingValue(source_class or ent_class, field_name, element)
+    local class = source_class or MEL.GetEntclass(ent)
+    -- Preserve an addon's replacement of the public getter, including its
+    -- optional source argument. Only the built-in getter can skip validation.
+    if MEL.GetRealSpawnerValue ~= defaultSpawnerValue then
+        return MEL.GetRealSpawnerValue(ent, field_name, source_class) == MEL.GetMappingValue(class, field_name, element)
+    end
+    local value = readSpawnerValue(ent, field_name, class)
+    return value == MEL.GetMappingValue(class, field_name, element)
 end
 
 function MEL.GetSelectedSpawnerName(ent, field_name)

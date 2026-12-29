@@ -483,24 +483,15 @@ local function newGenerateClientProps()
         end
 
         MEL._BindClientPropCallbacks(wagon)
-        for k, v in pairs(wagon.ClientProps) do
-            if not v.model then continue end
-            -- Metrostroi.PrecacheModels[v.model] = true
-        end
-
-        for k, v in pairs(wagon.Lights or {}) do
-            if not v.hidden then continue end
-            local cP = wagon.ClientProps[v.hidden]
-            if not cP then
-                -- ErrorNoHalt("No clientProp " .. v.hidden .. " in entity " .. wagon.Folder .. "\n")
-                continue
+        -- A light can be controlled by several props across injection passes
+        -- (e.g. the RTM lamps and the radio). Keep every distinct pair.
+        for key, light in pairs(wagon.Lights or {}) do
+            local prop = light.hidden and wagon.ClientProps[light.hidden]
+            if prop then
+                prop.lamps = prop.lamps or {}
+                if not table.HasValue(prop.lamps, key) then prop.lamps[#prop.lamps + 1] = key end
             end
-
-            if not cP.lamps then cP.lamps = {} end
-            table.insert(cP.lamps, k)
         end
-        --ret = ret.."\n}"
-        --SetClipboardText(ret)
     end
 end
 
