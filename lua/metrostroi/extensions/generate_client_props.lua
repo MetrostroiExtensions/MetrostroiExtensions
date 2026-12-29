@@ -25,6 +25,37 @@ local function addAutoAnim(wagon, name, func)
     return wagon.AutoAnimIndexes[name]
 end
 
+-- A prop shared between panels can still be in use when one owner is hidden.
+local function guardPanelLamps(wagon, candidates)
+    local owners = {}
+    for _, panel in pairs(wagon.ButtonMap) do
+        if panel.props then
+            for _, name in pairs(panel.props) do
+                if candidates[name] then owners[name] = (owners[name] or 0) + 1 end
+            end
+        end
+    end
+    local class = MEL.GetEntclass(wagon)
+    for name, index in pairs(candidates) do
+        if owners[name] == 1 then
+            local anim = name .. "_anim"
+            local animate = wagon.AutoAnims[index]
+            wagon.AutoAnims[index] = function(ent)
+                local hidden = ent.Hidden
+                if hidden and hidden.override and hidden.override[name] then
+                    -- Other recipes can install overrides after prop generation.
+                    local overrides = MEL.AnimateOverrides[class]
+                    local values = MEL.AnimateValueOverrides[class]
+                    local visibility = MEL.ShowHideOverrides[class]
+                    if not (overrides and overrides[anim]) and not (values and values[anim])
+                        and not (visibility and visibility[name]) then return end
+                end
+                return animate(ent)
+            end
+        end
+    end
+end
+
 local function newGenerateClientProps()
     function Metrostroi.GenerateClientProps(ent)
         local wagon = ent or ENT
@@ -36,6 +67,7 @@ local function newGenerateClientProps()
             return
         end
 
+        local panelLamps
         for id, panel in pairs(wagon.ButtonMap) do
             if not wagon.ButtonMapCopy[id] then wagon.ButtonMapCopy[id] = table.Copy(panel) end
             if not panel.buttons then continue end
@@ -344,6 +376,12 @@ local function newGenerateClientProps()
                                 wagon.AutoAnimNames[i] = animvar
 
                             end
+                            -- Instant indicators recover on their first visible frame. Leave
+                            -- ordinary lamp callbacks (and their hot path) untouched.
+                            if lconfig.skipWhenPanelHidden == true and isnumber(speed) and speed >= 10000000 and not light then
+                                panelLamps = panelLamps or {}
+                                panelLamps[lname] = wagon.AutoAnimIndexes[animvar]
+                            end
                         end
                     end
 
@@ -482,6 +520,7 @@ local function newGenerateClientProps()
             end
         end
 
+        if panelLamps then guardPanelLamps(wagon, panelLamps) end
         MEL._BindClientPropCallbacks(wagon)
         -- A light can be controlled by several props across injection passes
         -- (e.g. the RTM lamps and the radio). Keep every distinct pair.
