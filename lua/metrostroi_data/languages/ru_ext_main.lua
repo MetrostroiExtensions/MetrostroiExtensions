@@ -57,8 +57,8 @@ Entities.gmod_subway_81-717_lvz_custom.Spawner.Type.2 = @[Spawner.717.Line4]
 Entities.gmod_subway_81-717_lvz_custom.Spawner.Type.3 = @[Spawner.717.Line5]
 
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.Name = @[Common.Spawner.SpawnMode]
-Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.1 = @[Common.Spawner.SpawnMode.Deadlock]
-Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.2 = @[Common.Spawner.SpawnMode.Full]
+Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.1 = @[Common.Spawner.SpawnMode.Full]
+Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.2 = @[Common.Spawner.SpawnMode.Deadlock]
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.3 = @[Common.Spawner.SpawnMode.NightDeadlock]
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SpawnMode.4 = @[Common.Spawner.SpawnMode.Depot]
 
@@ -77,6 +77,8 @@ Entities.gmod_subway_81-717_lvz_custom.Spawner.WagonType.Random = @[Common.Spawn
 
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SalonLampType.Name = @[Spawner.717.LampType]
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SalonLampType.Random = @[Common.Spawner.Random]
+Entities.gmod_subway_81-717_lvz_custom.Spawner.SalonLampType.Type1 = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.SalonLampType.Type1]
+Entities.gmod_subway_81-717_lvz_custom.Spawner.SalonLampType.Type2 = @[Entities.gmod_subway_81-717_mvm_custom.Spawner.SalonLampType.Type2]
 
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SeatTypeCustom.Name = Сиденья в салоне
 Entities.gmod_subway_81-717_lvz_custom.Spawner.SeatTypeCustom.Random = @[Common.Spawner.Random]
