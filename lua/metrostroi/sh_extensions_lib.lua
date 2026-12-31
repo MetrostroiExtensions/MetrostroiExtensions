@@ -301,7 +301,7 @@ local function loadRecipe(filename)
     -- recipe cannot accidentally reuse the previous file's registration.
     RECIPE = nil
     CURRENT_SCOPE = scopes[string.sub(File, 1, 3)] and string.sub(File, 1, 2) or "sh"
-    if CLIENT and CURRENT_SCOPE == "ts" then
+    if CLIENT and (CURRENT_SCOPE == "ts" or CURRENT_SCOPE == "sv") then
         CURRENT_SCOPE = nil
         return
     end
@@ -616,6 +616,16 @@ local function injectFunction(key, tbl)
     end
 
     if string.StartsWith(key, "sys_") then return end
+    if not string.StartsWith(key, "gmod_subway") then
+        if ents and ents.FindByClass then
+            for _, ent in ipairs(ents.FindByClass(key)) do
+                for functionName, wrapped in pairs(builtInjects) do
+                    ent[functionName] = wrapped
+                end
+            end
+        end
+        return
+    end
     -- Generate once after all methods are installed, before replaying the
     -- initialization callbacks of wagons that were already in view.
     if CLIENT and key ~= "gmod_subway_base" and next(builtInjects) then
@@ -969,6 +979,7 @@ if SERVER then
         MEL.SyncTableHashed = {}
         discoverRecipies()
         getEntTables()
+        if backportsNeeded then injectBackports() end
         inject()
     end)
 end
