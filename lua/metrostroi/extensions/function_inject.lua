@@ -30,7 +30,9 @@ local function injectIntoFunction(key, function_name, function_to_inject, priori
     if not MEL.FunctionInjectStack[key][function_name] then MEL.FunctionInjectStack[key][function_name] = {} end
     local inject_priority = priority or -1
     if not MEL.FunctionInjectStack[key][function_name][inject_priority] then MEL.FunctionInjectStack[key][function_name][inject_priority] = {} end
-    table.insert(MEL.FunctionInjectStack[key][function_name][inject_priority], function_to_inject)
+    local stack = MEL.FunctionInjectStack[key][function_name][inject_priority]
+    table.insert(stack, function_to_inject)
+    if CLIENT and MEL.Profiler then MEL.Profiler.RegisterHook(stack, #stack, MEL.Profiler._injectingRecipe or RECIPE) end
 end
 
 local function injectIntoEntFunction(ent_or_entclass, function_name, function_to_inject, priority)

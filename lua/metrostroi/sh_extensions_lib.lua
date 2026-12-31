@@ -19,6 +19,7 @@ end
 
 if not MetrostroiExtensionsLib then MetrostroiExtensionsLib = {} end
 MEL = MetrostroiExtensionsLib -- alias. 23 symbols vs 3. and we name it MetrostroiExtensionLib because there is fly's old Metrostroi Extensions.
+if CLIENT and MEL.Profiler then MEL.Profiler.Stop("reload") end
 local MEL_DEBUG_CONVAR = CreateConVar("metrostroi_ext_debug", 0, {FCVAR_ARCHIVE, FCVAR_REPLICATED,}, "Metrostroi Extensions Debug mode status. See https://metrostroiextensions.github.io/MetrostroiExtensions/recipe_basics/#debug- for more info.", 0, 1)
 local fastLoad = SERVER and CreateConVar("metrostroi_ext_fast_load", 0, FCVAR_ARCHIVE, "Compile self-contained recipes directly on the server. Disabled in debug mode.", 0, 1)
 local warmClocks = CLIENT and CreateClientConVar("metrostroi_ext_warmup_clocks", "1", true, false,
@@ -607,6 +608,9 @@ local function injectFunction(key, tbl)
         if not MEL.FunctionDefaults[key][functionName] then MEL.FunctionDefaults[key][functionName] = tbl[functionName] end
         local targetFunction = MEL.FunctionDefaults[key][functionName]
         local wrapped = MEL._BuildInject(targetFunction, priorities)
+        if CLIENT and functionName == "Think" and MEL.Profiler then
+            MEL.Profiler.RegisterThink(wrapped, targetFunction, priorities)
+        end
         builtInjects[functionName] = wrapped
         tbl[functionName] = wrapped
     end
@@ -707,9 +711,11 @@ local function inject(isBackports)
             continue
         end
 
+        if CLIENT and MEL.Profiler then MEL.Profiler._injectingRecipe = recipe end
         xpcall(recipe.BeforeInject, function(err)
             MEL._LogError(Format("BeforeInject failed for recipe %s: %s", recipe.ClassName, err))
         end, recipe)
+        if CLIENT and MEL.Profiler then MEL.Profiler._injectingRecipe = nil end
     end
 
     for key, value in pairs(MEL.RecipeSpecific) do
@@ -730,6 +736,7 @@ local function inject(isBackports)
 
         logDebug("[%s] injecting recipe %s", recipe.Scope, recipe.ClassName)
         -- call Inject method on every ent that recipe changes
+        if CLIENT and MEL.Profiler then MEL.Profiler._injectingRecipe = recipe end
         xpcall(function()
             for _, entclass in pairs(MEL.GetEntsByTrainType(recipe.TrainType)) do
                 if not MEL.EntTables[entclass] then continue end
@@ -752,6 +759,7 @@ local function inject(isBackports)
             MEL.InjectIntoSpawnedEnt = false
             MEL._LogError(Format("inject failed for recipe %s: %s", recipe.ClassName, err))
         end)
+        if CLIENT and MEL.Profiler then MEL.Profiler._injectingRecipe = nil end
     end
 
     -- inject into functions with some helpers first
@@ -967,6 +975,7 @@ end
 
 if CLIENT then
     net.Receive("MetrostroiExtDoReload", function(len, ply)
+        if MEL.Profiler then MEL.Profiler.Stop("reload") end
         MEL._LogInfo(Format("(%s) reloading recipies...", string.FormattedTime(CurTime(), "%02i:%02i:%02i")))
         MEL.ClientPropInjectStack = {}
         restoreClientRecipeDefaults()

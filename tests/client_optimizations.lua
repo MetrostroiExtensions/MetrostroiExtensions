@@ -14,7 +14,7 @@ local function instance(class)
     return object
 end
 
-local function load(server, workshop)
+local function load(server, workshop, profiler)
     local base = {
         Think = stock, Initialize = stock, OnRemove = stock, CreateCSEnts = stock, DestroySound = stock,
         PlayOnce = stock, SpawnCSEnt = stock, ShouldDrawClientEnt = stock, CalcAbsolutePosition = stock,
@@ -23,7 +23,7 @@ local function load(server, workshop)
     local platform = {Think = stock, PopulatePlatform = stock}
     local wagon, existing, modified = instance(base), table.Copy(platform), {Think = custom}
     local classes = {gmod_subway_base = {t = base}, gmod_track_platform = {t = platform}}
-    local hooks, sent, settings = {}, {}, {metrostroi_renderdistance = 100}
+    local hooks, sent, commands, settings = {}, {}, {}, {metrostroi_renderdistance = 100}
     local function convar(name, default)
         if settings[name] == nil then settings[name] = tonumber(default) or 0 end
         local function read()
@@ -46,7 +46,8 @@ local function load(server, workshop)
         Metrostroi = {Version = workshop and 1537278077 or 1781664363, BaseSystems = {},
             SpawnedTrains = {[wagon] = true}, GenerateClientProps = noop, Skins = {train = {}, cab = {}, pass = {}}},
         CreateClientConVar = convar, CreateConVar = convar, GetConVar = convar, ConVarExists = noop,
-        cvars = {AddChangeCallback = noop}, concommand = {Add = noop}, MsgC = noop, ErrorNoHaltWithStack = error,
+        cvars = {AddChangeCallback = noop}, concommand = {Add = function(name, fn) commands[name] = fn end},
+        MsgC = noop, ErrorNoHaltWithStack = error,
         hook = {
             Add = function(_, id, fn) hooks[id] = assert(fn) end,
             Remove = function(_, id) hooks[id] = nil end
@@ -65,7 +66,11 @@ local function load(server, workshop)
         file = {
             Exists = function() return false end,
             Find = function(pattern)
-                if pattern == "metrostroi/extensions/*.lua" then return {"backports.lua", "function_inject.lua"} end
+                if pattern == "metrostroi/extensions/*.lua" then
+                    local files = {"backports.lua", "function_inject.lua"}
+                    if profiler then files[#files + 1] = "profiler.lua" end
+                    return files
+                end
                 assert(pattern == "recipies/*")
                 return {"base_backport.lua", "platform_backport.lua", "sh_marker.lua"}, {}
             end
@@ -85,10 +90,19 @@ local function load(server, workshop)
     end
     env.include("metrostroi/sh_extensions_lib.lua")
     hooks.MetrostroiExtensionsLibInject()
+    if profiler and not server then
+        assert(mel.Profiler and commands.mel_profile and commands.mel_profile == commands.metrostroi_ext_profile)
+        assert(not hooks["MEL.ClientProfiler"])
+    else
+        assert(not mel.Profiler and not commands.mel_profile and not commands.metrostroi_ext_profile)
+    end
     if server then
         assert(not workshop and not apply and base.Think == stock and platform.Think == stock)
         for _, name in ipairs({"platform_client", "platform_population", "wagon_client", "wagon_methods"}) do
             assert(sent["metrostroi/extensions/backports/" .. name .. ".lua"], name)
+        end
+        for _, name in ipairs({"profiler", "profiler/memory", "profiler/recording", "profiler/instrument", "profiler/render", "profiler/station"}) do
+            assert(sent["metrostroi/extensions/" .. name .. ".lua"] == profiler, name)
         end
         assert(not hooks.metrostroi_base_draw and not settings.metrostroi_ext_lazy_prop_sounds)
         return
@@ -325,6 +339,12 @@ local function testVisibility(w, settings, workshop)
 end
 
 load(true, false)
+-- Also verify MEL's module discovery and reload with the optional addon mounted.
+if file.Exists("metrostroi/extensions/profiler.lua", "LUA") then
+    load(true, false, true)
+    load(false, false, true)
+    load(false, true, true)
+end
 for _, workshop in ipairs({false, true}) do
     local env, base, platform, hooks, settings = load(false, workshop)
     testPlatform(env, platform, settings)

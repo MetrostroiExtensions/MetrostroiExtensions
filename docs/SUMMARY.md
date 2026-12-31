@@ -5,6 +5,7 @@
 * [Спавнер](spawner.md)
 * [Баттнмапы](buttonmaps.md)
 * [Инжекты в функции](function_inject.md)
+* [Клиентский профайлер](profiler.md)
 * [Вспомогательные функции](helpers.md)
 <!-- * Subsection title
     * [Something](subdirectory/something.md)

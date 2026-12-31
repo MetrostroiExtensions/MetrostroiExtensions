@@ -196,7 +196,13 @@ function RECIPE:Inject(ent, entclass)
                 wagon._MELSalonLampColors = colors
             end
             local models = wagon.ClientEnts
-            local customSmooth = wagon.ShowHideSmooth ~= defaultSmooth
+            local smooth = wagon.ShowHideSmooth
+            -- The alloc probe forwards the same colour to the real method.
+            -- Only a genuine override needs a fresh, mutable colour per call.
+            if smooth ~= defaultSmooth and MEL.Profiler and MEL.Profiler._counterOriginals then
+                smooth = MEL.Profiler._counterOriginals[smooth] or smooth
+            end
+            local customSmooth = smooth ~= defaultSmooth
             for i = 1, glow_data.count do
                 local keys = lampKeys[i] or makeLampKeys(i)
                 -- Even with no model, the stock method needs a non-nil colour
