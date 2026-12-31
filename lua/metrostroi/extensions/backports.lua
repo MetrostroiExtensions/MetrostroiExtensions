@@ -17,6 +17,8 @@
 -- recipes, so the server must send their dependencies independently.
 local clientFolder = "metrostroi/extensions/backports/"
 if SERVER then
+    AddCSLuaFile(clientFolder .. "wagon_client.lua")
+    AddCSLuaFile(clientFolder .. "wagon_methods.lua")
     AddCSLuaFile(clientFolder .. "platform_population.lua")
     AddCSLuaFile(clientFolder .. "platform_client.lua")
 end
@@ -41,6 +43,17 @@ local function patchClass(base, methods)
 end
 
 function MEL._ApplyGitClientOptimizations()
+    local stored = scripted_ents.GetStored("gmod_subway_base")
+    if stored then
+        local methods, drawTrains = include(clientFolder .. "wagon_methods.lua")
+        local patchWagon = patchClass(stored.t, methods)
+        for wagon in pairs(Metrostroi.SpawnedTrains) do
+            patchWagon(wagon)
+            patchWagon(wagon.BaseClass)
+        end
+        hook.Add("PostDrawTranslucentRenderables", "metrostroi_base_draw", drawTrains)
+    end
+
     local platform = scripted_ents.GetStored("gmod_track_platform")
     if platform then
         local patchPlatform = patchClass(platform.t, {Think = include(clientFolder .. "platform_client.lua")})
