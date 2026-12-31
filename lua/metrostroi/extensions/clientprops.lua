@@ -48,10 +48,21 @@ function MEL._MarkForReload(list, name)
     positions[name] = nextIndex
 end
 
+-- The engine class of an entity is stable for its lifetime. Keep resolving
+-- class tables dynamically, and always look up overrides in the live tables.
+local wagonClasses = setmetatable({}, {
+    __mode = "k",
+    __index = function(classes, wagon)
+        local class = MEL.GetEntclass(wagon)
+        if type(wagon) ~= "table" and isentity(wagon) then classes[wagon] = class end
+        return class
+    end
+})
+
 function MEL._OverrideAnimate(ent)
     function ent.Animate(wagon, clientProp, value, min, max, speed, damping, stickyness)
         local id = clientProp
-        local class = MEL.GetEntclass(wagon)
+        local class = wagonClasses[wagon]
         local overrides = MEL.AnimateOverrides[class]
         local override = overrides and overrides[id]
         if override then
@@ -72,43 +83,42 @@ function MEL._OverrideAnimate(ent)
 
         local anims = wagon.Anims
         if not anims then return end
-        if not anims[id] then
-            anims[id] = {}
-            anims[id].val = value
-            anims[id].value = min + (max - min) * value
-            anims[id].V = 0.0
-            anims[id].block = false
-            anims[id].stuck = false
-            anims[id].P = value
+        local state = anims[id]
+        if not state then
+            state = {val = value, value = min + (max - min) * value, V = 0, block = false, stuck = false, P = value}
+            anims[id] = state
         end
 
-        if wagon.Hidden[id] or wagon.Hidden.anim[id] then return 0 end
-        if anims[id].Ignore then
-            if RealTime() - anims[id].Ignore < 0 then
-                return anims[id].value
-            else
-                anims[id].Ignore = nil
+        local hidden = wagon.Hidden
+        if hidden[id] or hidden.anim[id] then return 0 end
+        if state.Ignore then
+            if RealTime() < state.Ignore then return state.value end
+            state.Ignore = nil
+        end
+
+        -- Keep dynamic overrides above this return. A settled animation can
+        -- still need to restore the pose of a freshly spawned model.
+        local val = state.val
+        if value ~= val then
+            state.block = false
+        elseif state.block then
+            if state.reload then
+                local model = wagon.ClientEnts[id]
+                if IsValid(model) then
+                    model:SetPoseParameter("position", state.value)
+                    state.reload = false
+                end
             end
+            return state.value
         end
 
-        local val = anims[id].val
-        if value ~= val then anims[id].block = false end
-        if anims[id].block then
-            if anims[id].reload and IsValid(wagon.ClientEnts[clientProp]) then
-                wagon.ClientEnts[clientProp]:SetPoseParameter("position", anims[id].value)
-                anims[id].reload = false
-            end
-            return anims[id].value --min + (max-min)*anims[id].val
-        end
-
-        --if wagon["_anim_old_"..id] == value then return wagon["_anim_old_"..id] end
         -- Generate sticky value
         if stickyness and damping then
-            if math.abs(anims[id].P - value) < stickyness and anims[id].stuck then
-                value = anims[id].P
-                anims[id].stuck = false
+            if math.abs(state.P - value) < stickyness and state.stuck then
+                value = state.P
+                state.stuck = false
             else
-                anims[id].P = value
+                state.P = value
             end
         end
 
@@ -119,9 +129,9 @@ function MEL._OverrideAnimate(ent)
             if value < val then val = val - dX end
             if math.abs(value - val) < dX then
                 val = value
-                anims[id].V = 0
+                state.V = 0
             else
-                anims[id].V = dX
+                state.V = dX
             end
         else
             -- Prepare speed limiting
@@ -129,24 +139,25 @@ function MEL._OverrideAnimate(ent)
             local max_speed = 1.5 * delta / dT
             local max_accel = 0.5 / dT
             -- Simulate
-            local dX2dT = (speed or 128) * (value - val) - anims[id].V * (damping or 8.0)
+            local dX2dT = (speed or 128) * (value - val) - state.V * (damping or 8.0)
             if dX2dT > max_accel then dX2dT = max_accel end
             if dX2dT < -max_accel then dX2dT = -max_accel end
-            anims[id].V = anims[id].V + dX2dT * dT
-            if anims[id].V > max_speed then anims[id].V = max_speed end
-            if anims[id].V < -max_speed then anims[id].V = -max_speed end
-            val = math.max(0, math.min(1, val + anims[id].V * dT))
+            state.V = state.V + dX2dT * dT
+            if state.V > max_speed then state.V = max_speed end
+            if state.V < -max_speed then state.V = -max_speed end
+            val = math.max(0, math.min(1, val + state.V * dT))
             -- Check if value got stuck
-            if math.abs(dX2dT) < 0.001 and stickyness and dT > 0 then anims[id].stuck = true end
+            if math.abs(dX2dT) < 0.001 and stickyness and dT > 0 then state.stuck = true end
         end
 
         local retval = min + (max - min) * val
-        if IsValid(wagon.ClientEnts[clientProp]) then wagon.ClientEnts[clientProp]:SetPoseParameter("position", retval) end
-        if math.abs(anims[id].V) == 0 and math.abs(val - value) == 0 and not anims[id].stuck then anims[id].block = true end
-        anims[id].val = val
-        anims[id].oldival = value
-        anims[id].oldspeed = speed
-        anims[id].value = retval
+        local model = wagon.ClientEnts[id]
+        if model and IsValid(model) then model:SetPoseParameter("position", retval) end
+        if math.abs(state.V) == 0 and math.abs(val - value) == 0 and not state.stuck then state.block = true end
+        state.val = val
+        state.oldival = value
+        state.oldspeed = speed
+        state.value = retval
         return retval
     end
 end
@@ -305,7 +316,7 @@ end
 function MEL._OverrideShowHide(ent)
     if SERVER then return end
     function ent.ShowHide(wagon, clientProp, value, over)
-        local overrides = MEL.ShowHideOverrides[MEL.GetEntclass(wagon)]
+        local overrides = MEL.ShowHideOverrides[wagonClasses[wagon]]
         if overrides and overrides[clientProp] then value = overrides[clientProp](wagon) end
         if wagon.Hidden.override[clientProp] then return end
         if wagon.Hidden.mel and wagon.Hidden.mel[clientProp] ~= nil then
@@ -385,7 +396,7 @@ function MEL._OverrideSetLightPower(ent)
         if wagon.HiddenLamps and wagon.HiddenLamps[index] then return end
         local lightData = wagon.LightsOverride and wagon.LightsOverride[index] or wagon.Lights[index]
         if not lightData then return end
-        local class = MEL.GetEntclass(wagon)
+        local class = wagonClasses[wagon]
         local powerOverrides = MEL.SetLightPowerPowerOverrides[class]
         if powerOverrides and powerOverrides[index] then power = powerOverrides[index](wagon) end
         local brightnessOverrides = MEL.SetLightPowerBrightnessOverrides[class]

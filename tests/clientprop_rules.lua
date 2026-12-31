@@ -159,4 +159,58 @@ MEL.GetRealSpawnerValue = function(ent, field, source)
     return 2
 end
 assert(not MEL.IsSpawnerSelected(wagon, "BodyType", "Late", "head"))
+
+-- A blocked animation still runs dynamic MEL rules, can restore a model
+-- after a respawn and can start moving on the very next call.
+local function settledAnimation()
+    local now, rules, values, poses = 0, 0, 0, {}
+    function RealTime() return now end
+    function FrameTime() return 0.125 end
+    local train = {
+        entclass = "cab", entity = true, Anims = {}, ClientEnts = {},
+        Hidden = {anim = {}}, target = 0.5
+    }
+    MEL._OverrideAnimate(train)
+    local function pose(_, key, value)
+        assert(key == "position")
+        poses[#poses + 1] = value
+    end
+    MEL.AnimateOverrides.cab = {lever = function(ent)
+        assert(ent == train)
+        rules = rules + 1
+        return {2, 6, 2, false}
+    end}
+    MEL.AnimateValueOverrides.cab = {lever = function(ent)
+        values = values + 1
+        return ent.target
+    end}
+    local function update() return train:Animate("lever", 0, 0, 1, 1, false) end
+    train.ClientEnts.lever = {SetPoseParameter = pose}
+    assert(update() == 4 and poses[1] == 4)
+    local state = train.Anims.lever
+    assert(state.block and update() == 4 and #poses == 1 and rules == 2 and values == 2)
+    state.reload = true
+    train.ClientEnts.lever.removed = true
+    assert(update() == 4 and state.reload and #poses == 1)
+    train.ClientEnts.lever = {SetPoseParameter = pose}
+    assert(update() == 4 and not state.reload and poses[2] == 4)
+    train.target = 1
+    train.Hidden.anim.lever = true
+    assert(update() == 0 and state.block)
+    train.Hidden.anim.lever = false
+    state.Ignore = 1
+    assert(update() == 4 and #poses == 2)
+    now = 1
+    assert(update() == 5 and not state.Ignore and not state.block)
+    assert(update() == 6 and state.block and poses[4] == 6)
+    -- Replace the table and switch a class definition in place. Both
+    -- changes must be seen without recreating the function.
+    MEL.AnimateValueOverrides.cab = {lever = function() return 0 end}
+    assert(update() == 5 and values == 8 and rules == 9)
+    train.entclass = "other"
+    assert(update() == 0.625 and values == 8 and rules == 9)
+    train.Anims = nil
+    assert(update() == nil)
+end
+settledAnimation()
 print("Client prop rule tests passed")
