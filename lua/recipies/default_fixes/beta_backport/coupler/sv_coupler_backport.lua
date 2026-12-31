@@ -20,6 +20,7 @@ local function couple(coupler, other)
 end
 
 function RECIPE:Inject(ent)
+    if CLIENT or MEL.InjectIntoSpawnedEnt then return end
     MEL.InjectIntoServerFunction(ent, "Couple", couple, -1)
 
     -- Install the backported method before MEL saves the default Think.
