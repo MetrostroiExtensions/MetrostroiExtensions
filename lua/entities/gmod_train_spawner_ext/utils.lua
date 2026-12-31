@@ -138,8 +138,7 @@ function utils.preset.saveNew(fileName, settings)
 end
 
 function utils.preset.delete(fileName)
-	result = file.Delete(Format("%s/%s", SPAWNER_FOLDER, fileName))
-	print(result, Format("%s/%s", SPAWNER_FOLDER, fileName))
+	file.Delete(Format("%s/%s", SPAWNER_FOLDER, fileName))
 end
 
 function utils.resizeWidth(width)

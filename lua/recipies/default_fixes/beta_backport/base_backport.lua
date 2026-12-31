@@ -273,17 +273,14 @@ function RECIPE:Inject(ent, entclass)
 
         function ent.PlayOnce(wagon, soundid, location, range, pitch, randoff)
             if wagon.StopSounds or not wagon.ClientPropsInitialized or wagon.CreatingCSEnts then return end
-            if not soundid then ErrorNoHalt(debug.Trace()) end
+            if not soundid then return end
             -- Emit sound from right location
             if wagon.ClientSounds and wagon.ClientSounds[soundid] then
                 local entsound = wagon.ClientSounds[soundid]
                 for i, esnd in ipairs(entsound) do
                     soundid = esnd[2](wagon, range, location)
                     local soundname = wagon.SoundNames[soundid]
-                    if not soundname then
-                        print("NO SOUND", soundname, soundid)
-                        continue
-                    end
+                    if not soundname then continue end
 
                     if type(soundname) == "table" then soundname = table.Random(soundname) end
                     if IsValid(wagon.ClientEnts[esnd[1]]) and not wagon.ClientEnts[esnd[1]].snd then
@@ -327,10 +324,7 @@ function RECIPE:Inject(ent, entclass)
             local tbl = wagon.SoundPositions[soundid]
             local soundname = wagon.SoundNames[soundid]
             if type(soundname) == "table" then soundname = table.Random(soundname) end
-            if not soundname or not tbl then
-                --print("NO SOUND",soundname,soundid)
-                return
-            end
+            if not soundname or not tbl then return end
 
             if IsValid(wagon.Sounds[soundid]) then
                 wagon:DestroySound(wagon.Sounds[soundid])

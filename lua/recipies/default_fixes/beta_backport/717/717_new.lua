@@ -889,7 +889,6 @@ function RECIPE:Inject(ent)
             }
         end
 
-        if not ent.ButtonMap then print("lol wtf") end
         function ent.Initialize(wagon)
             wagon.BaseClass.Initialize(wagon)
             --wagon.Train:SetPackedRatio("EmergencyValve_dPdT",leak)

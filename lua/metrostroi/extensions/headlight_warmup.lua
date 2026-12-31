@@ -22,7 +22,6 @@ hook.Add("Think", id, function()
             finish()
         elseif FrameNumber() - firstFrame >= 12 and SysTime() - started >= 1 then
             finish()
-            print("[MEL] Cab headlight warmup finished.")
         end
         return
     end
