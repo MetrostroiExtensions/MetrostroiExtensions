@@ -13,6 +13,43 @@
 -- You should have received a copy of the GNU Affero General Public License
 -- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+-- Both clients use these methods. Git never initializes the Workshop
+-- recipes, so the server must send their dependencies independently.
+local clientFolder = "metrostroi/extensions/backports/"
+if SERVER then
+    AddCSLuaFile(clientFolder .. "platform_population.lua")
+    AddCSLuaFile(clientFolder .. "platform_client.lua")
+end
+
+-- scripted_ents.Get copies the base methods into the instance and its
+-- BaseClass. Only replace inherited copies, leaving train-specific Think
+-- methods and any other overrides in place.
+local function patchClass(base, methods)
+    local originals = {}
+    for name, method in pairs(methods) do
+        if base[name] then
+            originals[name] = base[name]
+            base[name] = method
+        end
+    end
+    return function(target)
+        if not target then return end
+        for name, original in pairs(originals) do
+            if target[name] == original then target[name] = methods[name] end
+        end
+    end
+end
+
+function MEL._ApplyGitClientOptimizations()
+    local platform = scripted_ents.GetStored("gmod_track_platform")
+    if platform then
+        local patchPlatform = patchClass(platform.t, {Think = include(clientFolder .. "platform_client.lua")})
+        for _, ent in ipairs(ents.FindByClass("gmod_track_platform")) do
+            patchPlatform(ent)
+        end
+    end
+end
+
 local function newConvars()
     if SERVER then
         CreateConVar("metrostroi_maxtrains", 3, {FCVAR_ARCHIVE}, "Maximum of allowed trains")

@@ -906,10 +906,13 @@ if CLIENT then MEL.Language.Install() end
 discoverRecipies()
 -- injection logic
 hook.Add("InitPostEntity", "MetrostroiExtensionsLibInject", function()
-    -- just for backports
+    -- Install client methods before the first platform batches and before
+    -- ordinary recipes capture the base wagon's methods.
     if backportsNeeded then
         getEntTables()
         injectBackports()
+    elseif CLIENT then
+        MEL._ApplyGitClientOptimizations()
     end
 
     local function applyRecipes()
@@ -992,7 +995,11 @@ if CLIENT then
         MEL.ButtonmapButtonMappings = {}
         discoverRecipies()
         getEntTables()
-        if backportsNeeded then injectBackports() end
+        if backportsNeeded then
+            injectBackports()
+        else
+            MEL._ApplyGitClientOptimizations()
+        end
         inject()
         -- try to reload all spawned trains csents, lights and buttonmaps
         for ent, _ in pairs(Metrostroi.SpawnedTrains) do
