@@ -21,6 +21,8 @@ if not MetrostroiExtensionsLib then MetrostroiExtensionsLib = {} end
 MEL = MetrostroiExtensionsLib -- alias. 23 symbols vs 3. and we name it MetrostroiExtensionLib because there is fly's old Metrostroi Extensions.
 local MEL_DEBUG_CONVAR = CreateConVar("metrostroi_ext_debug", 0, {FCVAR_ARCHIVE, FCVAR_REPLICATED,}, "Metrostroi Extensions Debug mode status. See https://metrostroiextensions.github.io/MetrostroiExtensions/recipe_basics/#debug- for more info.", 0, 1)
 local fastLoad = SERVER and CreateConVar("metrostroi_ext_fast_load", 0, FCVAR_ARCHIVE, "Compile self-contained recipes directly on the server. Disabled in debug mode.", 0, 1)
+local warmClocks = CLIENT and CreateClientConVar("metrostroi_ext_warmup_clocks", "1", true, false,
+    "Warm up the station clock digit and dot models on separate frames.")
 MEL.IsDebug = function()
     return MEL_DEBUG_CONVAR:GetBool() -- helps with autoreload, but may introduce problems. Disable in production!
 end
@@ -778,6 +780,17 @@ local function inject(isBackports)
         local precacheQueue = MEL._PrecacheQueue or {}
         MEL._PrecacheQueue = precacheQueue
 
+        -- Both clock entities request these on the very first frame in PVS.
+        -- Queue once across the backport pass, regular injection and reloads.
+        if warmClocks:GetBool() then
+            for _, model in ipairs({"models/metrostroi/mus_clock/ind_msk_type2_numb.mdl", "models/metrostroi/mus_clock/ind_msk_type2_dot.mdl"}) do
+                if not MEL._PrecachedModels[model] and file.Exists(model, "GAME") then
+                    MEL._PrecachedModels[model] = true
+                    precacheQueue[#precacheQueue + 1] = {kind = "clock", model = model}
+                end
+            end
+        end
+
         local lightMatCount = 0
         for _, entTable in pairs(MEL.EntTables) do
             if istable(entTable.ClientProps) then
@@ -844,6 +857,20 @@ local function inject(isBackports)
                         Metrostroi.MakeSpriteTexture(item.tex, item.isSprite)
                     elseif item.kind == "material" then
                         Material(item.tex)
+                    elseif item.kind == "clock" then
+                        -- util.PrecacheModel is a no-op on the client. Release
+                        -- the temporary model in this Think, before drawing.
+                        if warmClocks:GetBool() then
+                            local clock = ClientsideModel(item.model, RENDERGROUP_OPAQUE)
+                            if isentity(clock) and IsValid(clock) then
+                                clock:SetNoDraw(true)
+                                clock:Remove()
+                                if MEL.Profiler then
+                                    MEL.Profiler._warmedClockModels = (MEL.Profiler._warmedClockModels or 0) + 1
+                                end
+                            end
+                        end
+                        break
                     elseif item.kind == "model" then
                         util.PrecacheModel(item.model)
                     end

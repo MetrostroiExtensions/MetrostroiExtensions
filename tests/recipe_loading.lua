@@ -106,4 +106,74 @@ end
 run(false, false)
 run(true, false)
 run(true, true)
+
+-- Run both client injection passes in one tick so they share the queue.
+local function testClocks(enabled, missing, failure, profiling)
+    local mel = {
+        RandomFields = {}, ApplyBackports = noop, GetSpawner = noop, _LoadHelpers = noop,
+        _OverrideAnimate = noop, _OverrideSetLightPower = noop, _OverrideShowHide = noop, _OverrideHidePanel = noop,
+        Language = {Install = noop, RefreshTrains = noop}, ModelPrecacheTable = {}
+    }
+    if profiling then mel.Profiler = {Stop = noop} end
+    local hooks, calls, removed = {}, {}, 0
+    local env = setmetatable({
+        SERVER = false, CLIENT = true, TURBOSTROI = false, MetrostroiExtensionsLib = mel,
+        Metrostroi = {Version = 1537278077, BaseSystems = {}, SpawnedTrains = {}},
+        hook = {
+            Add = function(name, id, fn) hooks[id] = fn end,
+            Remove = function(name, id) hooks[id] = nil end
+        },
+        net = {Receive = noop}, timer = {Simple = function(_, fn) fn() end},
+        CreateConVar = function() return {GetBool = function() return false end} end,
+        CreateClientConVar = function(name, default)
+            assert(name == "metrostroi_ext_warmup_clocks" and default == "1")
+            return {GetBool = function() return enabled end}
+        end,
+        file = {
+            Find = function() return {}, {} end,
+            Exists = function(path, realm)
+                assert(realm == "GAME")
+                return not missing or not path:find("_dot.mdl", 1, true)
+            end
+        },
+        ClientsideModel = function(path)
+            calls[#calls + 1] = path
+            if failure and #calls == 1 then
+                if failure == "rejected" then return false end
+                return nil
+            end
+            return {
+                SetNoDraw = function(self, value) self.hidden = value end,
+                Remove = function(self) assert(self.hidden) removed = removed + 1 end
+            }
+        end,
+        isentity = function(ent) return type(ent) == "table" end,
+        IsValid = function(ent) return ent and not ent.removed end,
+        scripted_ents = {GetList = function() return {} end},
+        ents = {Iterator = function() return ipairs({}) end}, MsgC = noop, SysTime = function() return 1 end
+    }, {__index = _G})
+    env._G = env
+    setfenv(assert(CompileFile("metrostroi/sh_extensions_lib.lua")), env)()
+    hooks.MetrostroiExtensionsLibInject()
+    local expected = enabled and (missing and 1 or 2) or 0
+    for i = 1, expected do
+        hooks.MEL_PrecacheQueue()
+        assert(#calls == i and calls[i] == "models/metrostroi/mus_clock/ind_msk_type2_" .. (i == 1 and "numb" or "dot") .. ".mdl")
+    end
+    assert(not hooks.MEL_PrecacheQueue and (not mel._PrecacheQueue or not next(mel._PrecacheQueue)))
+    assert(removed == expected - (failure and 1 or 0))
+    if profiling then
+        assert((mel.Profiler._warmedClockModels or 0) == removed)
+    else
+        assert(not mel.Profiler)
+    end
+    hooks.MetrostroiExtensionsLibInject()
+    assert(not hooks.MEL_PrecacheQueue)
+end
+
+testClocks(true)
+testClocks(false)
+testClocks(true, true, false, true)
+testClocks(true, false, true, true)
+testClocks(true, false, "rejected")
 print("Recipe loader and entity injection tests passed")
