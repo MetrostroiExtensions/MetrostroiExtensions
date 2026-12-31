@@ -1,3 +1,43 @@
+## 0.12.0 (2026-12-31)
+
+### Feat
+
+- package the client profiler as a separate developer addon
+- backport 81-717 LVZ client cabin lights for legacy Metrostroi
+- make IST and VKST optional on the 81-717 MVM
+- inject backports into existing Metrostroi systems and Turbostroi workers
+- add client prop transforms, visibility rules and bone animations
+- support prioritized client prop callback injection
+- add message on empty spawner
+
+### Fix
+
+- skip sv_ recipes on client and preserve coupler hooks on reload
+- add SPB SalonLampType Type1/Type2 keys and fix LVZ SpawnMode order
+- remove stray console output from client interactions
+- handle Metrostroi server startup on Git and Workshop
+- repair LVZ and 81-718 lighting backports for Workshop
+- align spawner couplers and backport coupling stabilization
+- disable hidden panel and prop lamp sprites in HidePanel and screenshot mode
+- show animated lamps on demand and warm up 81-717 headlight shadows on cab entry
+- harden recipe loading, Workshop ClientEnts compatibility, and client reload state
+- guard against nil option when selecting default entity type
+- prevent crash when recipe targets missing entities and isolate recipe inject errors
+
+### Refactor
+
+- separate spawner IDs from client translations and refresh localized views
+
+### Perf
+
+- share optimized client wagon updates and audio across Metrostroi versions
+- share a frame budget across platforms on Git and Workshop
+- reduce ASNP and IGLA text allocations on Git and Workshop
+- warm station clock models on separate frames
+- cache wagon classes and streamline settled prop animations
+- skip opted-in lamp animations on hidden panels
+- speed up recipe injection and train Think handlers
+
 ## 0.11.2 (2025-12-08)
 
 ### Fix
