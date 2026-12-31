@@ -1,0 +1,18 @@
+{
+    "title": "Metrostroi Extensions Library",
+    "type": "effects",
+    "tags": ["roleplay", "realism"],
+    "ignore": [
+        ".*",
+        "*.md",
+        "*.yaml",
+        "*.yml",
+        "dev/*",
+        "docs/*",
+        "scripts/*",
+        "templates/*",
+        "tests/*",
+        "lua/recipies/*/disabled/*",
+        "models/*.sw.vtx"
+    ]
+}

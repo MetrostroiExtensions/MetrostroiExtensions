@@ -18,3 +18,15 @@ MetrostroiExtensionsLib добавляет библиотеку для инже�
     </a>
 </div>
 
+## Сборка для Workshop
+
+В корне репозитория выполните команды ниже. Укажите путь к `gmad` из каталога `bin` Garry’s Mod, если его нет в `PATH`. Для сборки используйте пустой каталог за пределами аддона.
+
+```sh
+gmad create -folder . -out ../release/MetrostroiExtensions.gma
+gmad extract -file ../release/MetrostroiExtensions.gma -out ../release/MetrostroiExtensions
+```
+
+Для gmpublisher выберите распакованную папку `release/MetrostroiExtensions`. Так в поставку попадут только файлы, прошедшие проверку `gmad` с исключениями из `addon.json`. Тесты, отключённые рецепты и инструменты разработки останутся в репозитории.
+
+[Клиентский профайлер](docs/profiler.md) собирается отдельно из `dev/MELProfiler`. Устанавливайте его только на тестовые серверы.
