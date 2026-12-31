@@ -13,12 +13,34 @@ end
 
 local patch = {}
 function RECIPE:InjectSystem()
-    if Metrostroi.Version > 1537278077 then return end
     for method, fn in pairs(patch) do
         MEL.OverrideSystemFunction("81_71_ASNP", method, fn, applies)
     end
 end
 
+if CLIENT then
+    local inverseColor = Color(140, 190, 0, 150)
+    local block = string.char(0x7f)
+    function patch:PrintText(x, y, text, inverse)
+        if text == "II" then
+            self:PrintText(x - 0.2, y, "I", inverse)
+            self:PrintText(x + 0.2, y, "I", inverse)
+            return
+        end
+
+        -- Slice complete UTF-8 characters directly, one display cell each.
+        local ink = inverse and inverseColor or color_black
+        local i, top = 0, y * 40 + 40
+        for char in string.gmatch(text, utf8.charpattern) do
+            i = i + 1
+            local left = (x + i) * 20.5 + 5
+            if inverse then draw.SimpleText(block, "Metrostroi_ASNP", left, top, color_black, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
+            draw.SimpleText(char, "Metrostroi_ASNP", left, top, ink, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+    end
+end
+
+-- Git uses the same text cells but owns its screen and announcer logic.
 if Metrostroi.Version > 1537278077 then return end
 if CLIENT then
     function patch:ClientThink()
@@ -38,25 +60,6 @@ if CLIENT then
         self:ASNPScreen(self.Train)
         cam.End2D()
         render.PopRenderTarget()
-    end
-
-    function patch:PrintText(x, y, text, inverse)
-        if text == "II" then
-            self:PrintText(x - 0.2, y, "I", inverse)
-            self:PrintText(x + 0.2, y, "I", inverse)
-            return
-        end
-
-        local str = {utf8.codepoint(text, 1, -1)}
-        for i = 1, #str do
-            local char = utf8.char(str[i])
-            if inverse then
-                draw.SimpleText(string.char(0x7f), "Metrostroi_ASNP", (x + i) * 20.5 + 5, y * 40 + 40, color_black, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                draw.SimpleText(char, "Metrostroi_ASNP", (x + i) * 20.5 + 5, y * 40 + 40, Color(140, 190, 0, 150), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            else
-                draw.SimpleText(char, "Metrostroi_ASNP", (x + i) * 20.5 + 5, y * 40 + 40, color_black, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            end
-        end
     end
 
     function patch:ASNPScreen(Train)

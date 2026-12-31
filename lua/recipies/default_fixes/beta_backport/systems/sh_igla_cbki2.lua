@@ -19,27 +19,29 @@ function RECIPE:InjectSystem()
             sys.State2, sys.PCBKCount = sys.State2 or 0, sys.PCBKCount or 0
         end, 1)
     end
-    if Metrostroi.Version > 1537278077 then return end
     for method, fn in pairs(patch) do
         MEL.OverrideSystemFunction("IGLA_CBKI2", method, fn, applies)
     end
 end
 
-if Metrostroi.Version > 1537278077 then return end
 if CLIENT then
+    local normalColor = Color(0, 0, 0, 255)
+    local inverseColor = Color(140, 190, 0, 150)
+    local block = string.char(0x7f)
     function patch:PrintText(x, text, inverse)
-        local str = {utf8.codepoint(text, 1, -1)}
-        for i = 1, #str do
-            local char = utf8.char(str[i])
-            if inverse then
-                draw.SimpleText(string.char(0x7f), "Metrostroi_ILGAo", (x + i) * 30, 42, color_black, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-                draw.SimpleText(char, "Metrostroi_ILGAo", (x + i) * 30, 42, Color(140, 190, 0, 150), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            else
-                draw.SimpleText(char, "Metrostroi_ILGAo", (x + i) * 30, 42, Color(0, 0, 0, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            end
+        local ink = inverse and inverseColor or normalColor
+        local i = 0
+        for char in string.gmatch(text, utf8.charpattern) do
+            i = i + 1
+            local left = (x + i) * 30
+            if inverse then draw.SimpleText(block, "Metrostroi_ILGAo", left, 42, color_black, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
+            draw.SimpleText(char, "Metrostroi_ILGAo", left, 42, ink, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
     end
+end
 
+if Metrostroi.Version > 1537278077 then return end
+if CLIENT then
     local messages = {
         START = "пит цбки вкл",
         CONN = "подкл",

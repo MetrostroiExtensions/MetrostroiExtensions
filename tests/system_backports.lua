@@ -16,15 +16,32 @@ for _, realm in ipairs({"server", "client", "worker"}) do
         TRAIN_SYSTEM = {}
         Metrostroi.BaseSystems[name] = TRAIN_SYSTEM
     end
-    Color = function(...) return {...} end
+    Color = function(r, g, b, a)
+        return {r, g, b, a or 255, r = r, g = g, b = b, a = a or 255}
+    end
+    ColorAlpha = function(col, alpha) return Color(col.r, col.g, col.b, alpha) end
     surface = {CreateFont = function() end}
-    math.Rand = function(a,b) return (a+b)/2 end
+    math.Rand = function(a, b) return (a + b) / 2 end
     Format = string.format
     IsValid = function(obj) return obj ~= nil end
     for _, name in ipairs({"81_714_electric", "81_717_electric", "81_717_panel", "81_717_pneumatic",
         "81_718_route_number", "81_71_asnp", "81_71_rri", "81_720_electric", "bpsn",
         "igla_cbki1", "igla_cbki2", "yar_13b", "yar_27"}) do
         dofile(root .. "/metrostroi/systems/sys_" .. name .. ".lua")
+    end
+    local displays, originalCalls = {}, {}
+    for _, name in ipairs({"81_71_ASNP", "IGLA_CBKI1", "IGLA_CBKI2"}) do
+        local system = Metrostroi.BaseSystems[name]
+        if CLIENT and not workshop then
+            local printText = assert(system.PrintText)
+            function system:PrintText(...)
+                originalCalls[name] = (originalCalls[name] or 0) + 1
+                return printText(self, ...)
+            end
+        end
+        local original = {}
+        for key, value in pairs(system) do original[key] = value end
+        displays[name] = original
     end
     MEL = {}
     dofile("lua/metrostroi/extensions/function_inject.lua")
@@ -68,10 +85,74 @@ for _, realm in ipairs({"server", "client", "worker"}) do
     local function instance(name)
         return setmetatable({Train = train}, {__index = systems[name]})
     end
+    if not workshop then
+        for name, original in pairs(displays) do
+            for key, fn in pairs(original) do
+                -- The existing CBKI2 server initializer also runs on Git.
+                if CLIENT and key == "PrintText" then
+                    assert(systems[name][key] ~= fn, name .. " text optimization missing")
+                elseif not (SERVER and name == "IGLA_CBKI2" and key == "Initialize") then
+                    assert(systems[name][key] == fn, name .. "." .. key .. " replaced on Git")
+                end
+            end
+        end
+    end
     if CLIENT and workshop then
         assert(contains(instance("81_717_Panel"):Outputs(), "IST"))
         assert(contains(instance("81_717_Pneumatic"):Outputs(), "WorkingChamberPressure"))
         assert(contains(instance("YAR_27"):Inputs(), "NoRKTT"))
+    end
+    if CLIENT then
+        local cells = {}
+        color_black, TEXT_ALIGN_CENTER = Color(0, 0, 0, 255), 1
+        draw = {SimpleText = function(ch, font, x, y, ink, horizontal, vertical)
+            assert(horizontal == TEXT_ALIGN_CENTER and vertical == TEXT_ALIGN_CENTER)
+            cells[#cells + 1] = {ch, font, x, y, ink}
+        end}
+        local asnp, igla = instance("81_71_ASNP"), instance("IGLA_CBKI2")
+        asnp:PrintText(0, 1, "AБ №🚇")
+        assert(#cells == 5 and cells[2][1] == "Б" and cells[5][1] == "🚇")
+        assert(cells[5][2] == "Metrostroi_ASNP" and cells[5][3] == 107.5 and cells[5][4] == 80)
+        assert(cells[5][5] == color_black)
+        cells = {}
+        asnp:PrintText(0, 0, "II", true)
+        assert(#cells == 4 and cells[2][1] == "I" and cells[4][1] == "I")
+        assert(cells[2][3] == 0.8 * 20.5 + 5 and cells[4][3] == 1.2 * 20.5 + 5)
+        cells = {}
+        igla:PrintText(2, "Я🚇", true)
+        assert(#cells == 4 and cells[1][1] == string.char(127) and cells[1][5] == color_black)
+        assert(cells[2][1] == "Я" and cells[2][3] == 90 and cells[4][1] == "🚇")
+        assert(cells[4][2] == "Metrostroi_ILGAo" and cells[4][3] == 120 and cells[4][4] == 42)
+        assert(table.concat(cells[4][5], ",") == "140,190,0,150")
+        cells = {}
+        igla:PrintText(0, "I")
+        assert(#cells == 1 and cells[1][1] == "I" and table.concat(cells[1][5], ",") == "0,0,0,255")
+        local white = instance("IGLA_CBKI1")
+        local ink = Color(20, 40, 60, 75)
+        cells = {}
+        white:PrintText(2, 1, "Я🚇", ink)
+        assert(#cells == 4 and cells[1][1] == "Я" and cells[4][1] == "🚇")
+        assert(cells[1][2] == "MetrostroiSubway_IGLAb" and cells[1][3] == 67 and cells[1][4] == 74)
+        assert(cells[1][5].r == 20 and cells[1][5].a == 6 and cells[3][5] == cells[1][5])
+        assert(cells[4][2] == "MetrostroiSubway_IGLA" and cells[4][3] == 92 and cells[4][4] == 73 and cells[4][5] == ink)
+        cells = {}
+        white:PrintText(0, 0, "██", Color(60, 160, 140, 1))
+        assert(#cells == 2 and cells[1][2] == "MetrostroiSubway_IGLA" and cells[1][4] == 30)
+        cells = {}
+        white:PrintText(0, 0, "А", Color(60, 160, 140, 75))
+        white:PrintText(0, 1, "Б", Color(60, 160, 140, 75))
+        assert(#cells == 4 and cells[1][5] == cells[3][5] and cells[1][5].a == 6)
+        -- Other train classes must still dispatch to each original printer.
+        if not workshop then
+            assert(not next(originalCalls))
+            local getClass = train.GetClass
+            train.GetClass = function() return "gmod_subway_81-720" end
+            asnp:PrintText(0, 0, "A")
+            white:PrintText(0, 0, "Б", ink)
+            igla:PrintText(0, "В")
+            train.GetClass = getClass
+            for name in pairs(displays) do assert(originalCalls[name] == 1, name) end
+        end
     end
     if not CLIENT then
         local panel = instance("81_717_Panel")

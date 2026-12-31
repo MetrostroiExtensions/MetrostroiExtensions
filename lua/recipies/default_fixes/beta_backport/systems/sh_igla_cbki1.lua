@@ -13,9 +13,29 @@ end
 
 local patch = {}
 function RECIPE:InjectSystem()
-    if Metrostroi.Version > 1537278077 then return end
     for method, fn in pairs(patch) do
         MEL.OverrideSystemFunction("IGLA_CBKI1", method, fn, applies)
+    end
+end
+
+if CLIENT then
+    -- Git's IGLA owns its palette. Match the two standard inks by value
+    -- so both versions can reuse the same shadow colours.
+    local shadows = {[255] = Color(60, 160, 140, 255 * 0.08), [75] = Color(60, 160, 140, 75 * 0.08)}
+    function patch:PrintText(x, y, text, col)
+        if text == "" then return end
+        local shadow
+        if col.a > 1 then
+            if col.r == 60 and col.g == 160 and col.b == 140 then shadow = shadows[col.a] end
+            shadow = shadow or ColorAlpha(col, col.a * 0.08)
+        end
+        local i, top = 0, 30 + y * 43
+        for char in string.gmatch(text, utf8.charpattern) do
+            i = i + 1
+            local left = -8 + (x + i) * 25
+            if shadow then draw.SimpleText(char, "MetrostroiSubway_IGLAb", left, top + 1, shadow, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
+            draw.SimpleText(char, "MetrostroiSubway_IGLA", left, top, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
     end
 end
 
@@ -52,12 +72,13 @@ if CLIENT then
     local colorb = Color(60, 160, 140, 1)
     local colorf = Color(60, 160, 140, 255)
     local colorh = Color(60, 160, 140, 75)
+    local background = string.rep(Chars.full, 20)
     function patch:IGLA()
         local Train = self.Train
         surface.SetDrawColor(60 * 0.075, 160 * 0.075, 140 * 0.075)
         surface.DrawRect(0, 0, 512, 107)
-        self:PrintText(0, 0, string.rep(Chars.full, 20), colorb)
-        self:PrintText(0, 1, string.rep(Chars.full, 20), colorb)
+        self:PrintText(0, 0, background, colorb)
+        self:PrintText(0, 1, background, colorb)
         local State = self.Train:GetNW2Int("IGLA:State", 0)
         if State == -3 then
             self:PrintText(0, 0, "обратитесь в службу", colorf)
