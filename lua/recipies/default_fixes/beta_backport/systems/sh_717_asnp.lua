@@ -16,6 +16,27 @@ function RECIPE:InjectSystem()
     for method, fn in pairs(patch) do
         MEL.OverrideSystemFunction("81_71_ASNP", method, fn, applies)
     end
+
+    -- MetroPack hides ASNPScreen. Its DrawPost uses the selected panel instead.
+    local informators = MEL.RecipeSpecific.InformatorList
+    if not CLIENT or not informators then return end
+    MEL.OverrideSystemFunction("81_71_ASNP", "ClientThink", function(sys)
+        local now = CurTime()
+        if sys.DrawTimer and now - sys.DrawTimer < 0.1 then return end
+
+        local train = sys.Train
+        local informator = informators[train:GetNW2Int("InfomatorType", 1)]
+        local panel = informator and informator.screen_buttonmap
+        if not panel or not train:ShouldDrawPanel(panel) then return end
+
+        render.PushRenderTarget(train.ASNP, 0, 0, 512, 128)
+        if not sys.DrawTimer then render.Clear(0, 0, 0, 0) end
+        sys.DrawTimer = now
+        cam.Start2D()
+        sys:ASNPScreen(train)
+        cam.End2D()
+        render.PopRenderTarget()
+    end, applies)
 end
 
 if CLIENT then
@@ -40,28 +61,9 @@ if CLIENT then
     end
 end
 
--- Git uses the same text cells but owns its screen and announcer logic.
+-- Git owns the screen contents and announcer logic.
 if Metrostroi.Version > 1537278077 then return end
 if CLIENT then
-    function patch:ClientThink()
-        -- if not self.Train:ShouldDrawPanel("ASNPScreen") then return end
-
-        if not self.DrawTimer then
-            render.PushRenderTarget(self.Train.ASNP, 0, 0, 512, 128)
-            render.Clear(0, 0, 0, 0)
-            render.PopRenderTarget()
-        end
-
-        if self.DrawTimer and CurTime() - self.DrawTimer < 0.1 then return end
-        self.DrawTimer = CurTime()
-        render.PushRenderTarget(self.Train.ASNP, 0, 0, 512, 128)
-        --render.Clear(0, 0, 0, 0)
-        cam.Start2D()
-        self:ASNPScreen(self.Train)
-        cam.End2D()
-        render.PopRenderTarget()
-    end
-
     function patch:ASNPScreen(Train)
         local State = self.Train:GetNW2Int("ASNP:State", -1)
         if State ~= 0 then

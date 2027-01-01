@@ -43,7 +43,7 @@ for _, realm in ipairs({"server", "client", "worker"}) do
         for key, value in pairs(system) do original[key] = value end
         displays[name] = original
     end
-    MEL = {}
+    MEL = {RecipeSpecific = {}}
     dofile("lua/metrostroi/extensions/function_inject.lua")
     if TURBOSTROI then
         LoadSystems = {{"Panel", "81_717_Panel"}, {"YAR_13B", "YAR_13B"}}
@@ -153,6 +153,60 @@ for _, realm in ipairs({"server", "client", "worker"}) do
             train.GetClass = getClass
             for name in pairs(displays) do assert(originalCalls[name] == 1, name) end
         end
+
+        local stock = displays["81_71_ASNP"].ClientThink
+        assert(asnp.ClientThink == stock, "standalone MEL must keep the stock ASNP panel")
+
+        -- MetroPack hides ASNPScreen and draws the same texture on a selectable panel.
+        MEL.FunctionInjectStack = {}
+        MEL.RecipeSpecific.InformatorList = {
+            {name = "RRI"},
+            {name = "PNM6-04", screen_buttonmap = "informator_PNM6-04_screen"},
+            {name = "PNM4", screen_buttonmap = "informator_PNM4_screen"},
+        }
+        dofile(recipes .. "sh_717_asnp.lua")
+        RECIPE:InjectSystem()
+        local updates = MEL.FunctionInjectStack.sys_81_71_ASNP.ClientThink
+        asnp.ClientThink = updates and MEL._BuildInject(stock, updates) or stock
+        local now, draws, clears = 0, 0, 0
+        local function noop() end
+        CurTime = function() return now end
+        train.ASNP = {}
+        function train:GetNW2Int(key, default)
+            assert(key == "InfomatorType")
+            return self.selection or default
+        end
+        function train:ShouldDrawPanel(panel) return panel == self.visible end
+        render = {
+            PushRenderTarget = function(target) assert(target == train.ASNP) end,
+            Clear = function() clears = clears + 1 end,
+            PopRenderTarget = noop,
+        }
+        cam = {Start2D = noop, End2D = noop}
+        function asnp:ASNPScreen(wagon)
+            assert(wagon == train)
+            draws = draws + 1
+        end
+        train.selection, train.visible = 2, "informator_PNM6-04_screen"
+        asnp:ClientThink()
+        asnp:ClientThink()
+        assert(draws == 1 and clears == 1, "visible PNM6-04 must update even with ASNPScreen hidden")
+        now, train.selection = 1, 3
+        asnp:ClientThink()
+        assert(draws == 1, "hidden replacement panel")
+        train.visible = "informator_PNM4_screen"
+        asnp:ClientThink()
+        assert(draws == 2 and clears == 1, "display must follow a changed informator")
+        now, train.selection = 2, 1
+        asnp:ClientThink()
+        assert(draws == 2, "RRI has no ASNP display")
+        train.selection = 3
+        function train:GetClass() return "gmod_subway_81-720" end
+        asnp:ClientThink()
+        assert(draws == 2, "another train must use its stock panel")
+        train.visible = "ASNPScreen"
+        asnp:ClientThink()
+        assert(draws == 3, "stock ASNP must still refresh on another train")
     end
     if not CLIENT then
         local panel = instance("81_717_Panel")
