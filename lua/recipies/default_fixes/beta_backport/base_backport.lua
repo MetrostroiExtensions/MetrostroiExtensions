@@ -521,11 +521,14 @@ function RECIPE:Inject(ent, entclass)
             end
         end)
 
-        local spawnedCount = 0
+        -- A reload replaces this hook, but existing wagons may still call
+        -- the previous CreateCSEnts. Both generations must see the reset.
+        local budget = MEL._ClientPropSpawnBudget or {started = SysTime(), count = 0}
+        MEL._ClientPropSpawnBudget = budget
         hook.Remove("Think", "SpwanElasped")
         hook.Add("Think", "SpawnElasped", function()
-            elapsed = SysTime()
-            spawnedCount = 0
+            budget.started = SysTime()
+            budget.count = 0
         end)
 
         function ent.CreateCSEnts(wagon)
@@ -533,14 +536,14 @@ function RECIPE:Inject(ent, entclass)
             local time = mul * 0.01
             if wagon.ClientPropsOv then
                 for k in pairs(wagon.ClientPropsOv) do
-                    if k ~= "BaseClass" and not IsValid(wagon.ClientEnts[k]) and wagon:SpawnCSEnt(k) and SysTime() - elapsed > time then return false end
+                    if k ~= "BaseClass" and not IsValid(wagon.ClientEnts[k]) and wagon:SpawnCSEnt(k) and SysTime() - budget.started > time then return false end
                 end
             end
 
             for k in pairs(wagon.ClientProps) do
                 if k ~= "BaseClass" and not IsValid(wagon.ClientEnts[k]) then
-                    if spawnedCount * mul * 3 > 4 and SysTime() - elapsed > time then return false end
-                    if wagon:SpawnCSEnt(k) then spawnedCount = spawnedCount + 1 end
+                    if budget.count * mul * 3 > 4 and SysTime() - budget.started > time then return false end
+                    if wagon:SpawnCSEnt(k) then budget.count = budget.count + 1 end
                 end
             end
             return true

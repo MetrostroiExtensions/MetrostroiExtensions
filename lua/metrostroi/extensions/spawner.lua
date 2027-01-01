@@ -127,6 +127,49 @@ local function spawnerChanged(class)
     end
 end
 
+-- A reload may skip a recipe that used to replace a stock field. Undo just
+-- our own edits, keeping the source table and later edits by other addons.
+local fieldEdits = {}
+local function fieldIndex(spawner, name)
+    for i, field in pairs(spawner) do
+        if isnumber(i) and istable(field) and (field.Name or field[SpawnerC.NAME]) == name then return i end
+    end
+end
+
+local function writeField(spawner, index, field, pos)
+    if index and field then
+        spawner[index] = field
+    elseif index then
+        table.remove(spawner, index)
+    elseif field then
+        table.insert(spawner, pos or #spawner + 1, field)
+    end
+end
+
+local function changeField(spawner, name, field, pos)
+    local index = fieldIndex(spawner, name)
+    if not index and not field then return false end
+    if MEL.BuildingSpawner then
+        fieldEdits[#fieldEdits + 1] = {
+            spawner = spawner, name = name, index = index,
+            previous = index and spawner[index], replacement = field
+        }
+    end
+    writeField(spawner, index, field, pos)
+    return true
+end
+
+function MEL._RestoreSpawnerFields()
+    for i = #fieldEdits, 1, -1 do
+        local edit = fieldEdits[i]
+        local index = fieldIndex(edit.spawner, edit.name)
+        if (index and edit.spawner[index]) == edit.replacement then
+            writeField(edit.spawner, index, edit.previous, edit.index and math.min(edit.index, #edit.spawner + 1))
+        end
+        fieldEdits[i] = nil
+    end
+end
+
 function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, overwrite, pos)
     if not ent_or_entclass then
         MEL._LogError("please provide ent_or_entclass in AddSpawnerField")
@@ -137,16 +180,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
     local ent_table = MEL.EntTables[ent_class]
     local spawner = MEL.GetSpawner(ent_table)
     if not spawner then return end
-    local old_pos = nil
     field_data = MEL.Helpers.SpawnerEnsureNamedFormat(field_data)
-    -- check if we have field with same name, remove it if needed
-    for i, existing_field in pairs(spawner) do
-        existing_field = MEL.Helpers.SpawnerEnsureNamedFormat(existing_field)
-        if istable(existing_field) and isnumber(i) and existing_field.Name and existing_field.Name == field_data.Name then
-            old_pos = i
-            table.remove(spawner, old_pos)
-        end
-    end
 
     if random_field_data then
         local entclass_random = MEL.GetEntclass(ent_or_entclass)
@@ -173,13 +207,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
 
     local also_base = field_data.AlsoBase
 
-    if old_pos then
-        table.insert(spawner, old_pos, field_data)
-    elseif pos then
-        table.insert(spawner, pos, field_data)
-    else
-        table.insert(spawner, field_data)
-    end
+    changeField(spawner, field_data.Name, field_data, pos)
 
     if also_base then
         local base_class = MEL.GetEntclass(ent_or_entclass)
@@ -187,27 +215,6 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
             local base_table = MEL.EntTables[base_class]
             local base_spawner = MEL.GetSpawner(base_table)
             if base_spawner then
-                local base_old_pos = nil
-                local spawn_mode_pos = nil
-                for i, existing_field in pairs(base_spawner) do
-                    if istable(existing_field) and isnumber(i) then
-                        local normalized = MEL.Helpers.SpawnerEnsureNamedFormat(existing_field)
-                        if normalized.Name == field_data.Name then
-                            base_old_pos = i
-                            table.remove(base_spawner, i)
-                            break
-                        end
-                    end
-                end
-                for i, existing_field in pairs(base_spawner) do
-                    if istable(existing_field) and isnumber(i) then
-                        local normalized = MEL.Helpers.SpawnerEnsureNamedFormat(existing_field)
-                        if normalized.Name == "SpawnMode" then
-                            spawn_mode_pos = i
-                            break
-                        end
-                    end
-                end
                 local base_field = table.Copy(field_data)
                 -- Also populate positional indices so default train_spawner recognizes it too
                 if base_field.Name and base_field[1] == nil then
@@ -216,13 +223,7 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
                     base_field[3] = base_field.Type
                     base_field[4] = base_field.Elements
                 end
-                if base_old_pos then
-                    table.insert(base_spawner, base_old_pos, base_field)
-                elseif spawn_mode_pos then
-                    table.insert(base_spawner, spawn_mode_pos, base_field)
-                else
-                    table.insert(base_spawner, base_field)
-                end
+                changeField(base_spawner, field_data.Name, base_field, fieldIndex(base_spawner, "SpawnMode"))
                 spawnerChanged(base_class)
             end
         end
@@ -235,14 +236,7 @@ function MEL.RemoveSpawnerField(ent_or_entclass, field_name)
     local ent_table = MEL.EntTables[ent_class]
     local spawner = MEL.GetSpawner(ent_table)
     if not spawner then return end
-    for i, field in pairs(spawner) do
-        field = MEL.Helpers.SpawnerEnsureNamedFormat(field)
-        if istable(field) and field.Name == field_name then
-            table.remove(spawner, i)
-            spawnerChanged(ent_class)
-            return
-        end
-    end
+    if changeField(spawner, field_name) then spawnerChanged(ent_class) end
 end
 
 function MEL.GetMappingValue(ent_or_entclass, field_name, element)

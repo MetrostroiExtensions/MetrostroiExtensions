@@ -80,6 +80,9 @@ end
 
 if TURBOSTROI then
     MEL.SystemRecipes = MEL.SystemRecipes or {}
+    -- The server resolves dependencies before registering files with the worker.
+    function MEL.Requires() end
+
     function MEL.DefineRecipe(name, train)
         local key = MEL._RecipeClassName(name, train)
         assert(not MEL.SystemRecipes[key], "Duplicate TS recipe " .. key)

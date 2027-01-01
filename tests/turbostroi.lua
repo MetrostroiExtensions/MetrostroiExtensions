@@ -3,6 +3,7 @@ local core = "lua/metrostroi/extensions/function_inject.lua"
 local bootstrap = "lua/metrostroi/extensions/turbostroi/bootstrap.lua"
 local function recipeZ()
     MEL.DefineRecipe("z", {"test"})
+    MEL.Requires("a", {OnMissing = "skip"})
     function RECIPE:InjectSystem()
         MEL.InjectIntoSystemFunction("Test", "Think", function(sys)
             sys.trace = sys.trace .. "z"

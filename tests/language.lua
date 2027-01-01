@@ -96,6 +96,7 @@ assert(L.GetSpawnerFieldName(class, named) == "Raw")
 local savedID = MEL.GetSpawnerElementID(class, named.Name, 3)
 assert(savedID == "Old")
 for i = 1, 3 do
+    MEL._RestoreSpawnerFields()
     MEL.BuildingSpawner = true
     ent.Spawner = MEL.GetSpawner(ent)
     named.Elements = {"Old", "New"}
@@ -106,6 +107,19 @@ for i = 1, 3 do
     L.RefreshTrains()
     assert(#ent.Spawner == 1 and MEL.FindSpawnerField(class, named.Name) == named)
 end
+-- A skipped recipe must leave the original field in the translated menu.
+MEL._RestoreSpawnerFields()
+MEL.BuildingSpawner = true
+MEL.RemoveSpawnerField(class, named.Name)
+MEL.AddSpawnerField(class, {Name = "Custom", Type = "List", Elements = {"New"}})
+MEL.BuildingSpawner = false
+L.RefreshTrains()
+assert(MEL.FindSpawnerField(class, "Custom") and not MEL.FindSpawnerField(class, named.Name))
+MEL._RestoreSpawnerFields()
+MEL._LoadHelpers()
+L.RefreshTrains()
+assert(#ent.Spawner == 1 and MEL.FindSpawnerField(class, named.Name) == named)
+assert(not MEL.FindSpawnerField(class, "Custom"))
 Metrostroi.LoadLanguage("missing")
 assert(L.GetCurrent() == "ru")
 local dynamic = {Name = "Dynamic", Elements = function() error("unexpected evaluation") end}
@@ -122,4 +136,23 @@ MEL._LoadHelpers()
 assert(MEL.GetSpawnerElementIndex(class, named.Name, savedID) == 1)
 assert(MEL.GetSpawnerElementID(class, named.Name, 1) == savedID)
 assert(MEL.GetSpawnerElementIndex(class, named.Name, "Modern") == nil)
+-- AlsoBase writes into two lists. A later unrelated addition or replacement
+-- must survive a reload, even when several recipes replaced the same field.
+local custom = "gmod_subway_81-717_mvm_custom"
+local base, original = {"SpawnMode"}, {"SeatType"}
+ent.Spawner = {base}
+MEL.EntTables[custom] = {Spawner = {original}}
+MEL.TrainFamilies["717_714_mvm"] = {class}
+MEL.BuildingSpawner = true
+MEL.AddSpawnerField(class, {Name = "SeatType", AlsoBase = true})
+MEL.AddSpawnerField(class, {Name = "SeatType", AlsoBase = true})
+MEL.AddSpawnerField(class, {Name = "LampType"})
+assert(ent.Spawner[1][1] == "SeatType" and ent.Spawner[2] == base)
+MEL.BuildingSpawner = false
+local menu = MEL.EntTables[custom].Spawner
+local external = {Name = "LampType"}
+menu[2], menu[3] = external, {"Other"}
+MEL._RestoreSpawnerFields()
+assert(#ent.Spawner == 1 and ent.Spawner[1] == base)
+assert(#menu == 3 and menu[1] == original and menu[2] == external and menu[3][1] == "Other")
 print("Language tests passed")

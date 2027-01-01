@@ -66,7 +66,7 @@ local function run(fast, debugging)
     local compiled, included = {}, {}
     env.file = {
         Find = function(pattern)
-            if pattern == "metrostroi/extensions/*.lua" then return {"function_inject.lua"} end
+            if pattern == "metrostroi/extensions/*.lua" then return {"function_inject.lua", "recipe_dependencies.lua"} end
             assert(pattern == "recipies/*")
             return {"sv_bad.lua", "sv_loop.lua", "sv_outer.lua", "cl_option.lua", "sv_unreadable.lua", "sv_fallback.lua", "ts_worker.lua"}, {"disabled"}
         end,
@@ -80,7 +80,7 @@ local function run(fast, debugging)
         return setfenv(assert(CompileString(source, name)), env)
     end
     function env.include(path)
-        if path == "metrostroi/extensions/function_inject.lua" then return setfenv(assert(CompileFile(path)), env)() end
+        if path:StartWith("metrostroi/extensions/") then return setfenv(assert(CompileFile(path)), env)() end
         if path == "inner.lua" then
             env.RECIPE.InjectSpawner = function() spawners = spawners + 1 end
             env.RECIPE.InjectSystem = function() systems = systems + 1 end
@@ -130,7 +130,10 @@ local function testClocks(enabled, missing, failure, profiling)
             return {GetBool = function() return enabled end}
         end,
         file = {
-            Find = function() return {}, {} end,
+            Find = function(pattern)
+                if pattern == "metrostroi/extensions/*.lua" then return {"recipe_dependencies.lua"} end
+                return {}, {}
+            end,
             Exists = function(path, realm)
                 assert(realm == "GAME")
                 return not missing or not path:find("_dot.mdl", 1, true)
@@ -153,6 +156,7 @@ local function testClocks(enabled, missing, failure, profiling)
         ents = {Iterator = function() return ipairs({}) end}, MsgC = noop, SysTime = function() return 1 end
     }, {__index = _G})
     env._G = env
+    function env.include(path) return setfenv(assert(CompileFile(path)), env)() end
     setfenv(assert(CompileFile("metrostroi/sh_extensions_lib.lua")), env)()
     hooks.MetrostroiExtensionsLibInject()
     local expected = enabled and (missing and 1 or 2) or 0

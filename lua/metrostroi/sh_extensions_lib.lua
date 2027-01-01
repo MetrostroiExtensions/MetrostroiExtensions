@@ -214,10 +214,6 @@ local function findRecipeFiles(folder, recipe_files)
     end
 end
 
-local function isRecipeEnabled(recipe_class_name)
-    return GetConVar("metrostroi_ext_" .. recipe_class_name):GetBool()
-end
-
 local function createRecipeConVar(recipe)
     if not ConVarExists("metrostroi_ext_" .. recipe.ClassName) then
         -- add convar that will be able to disable that recipe on server
@@ -243,37 +239,48 @@ local function registerSimulationFile(path)
     MEL.RegisteredSimulationFiles[path] = true
 end
 
+local pendingRecipes
 local function initRecipe(recipe)
-    -- Client recipes are registered on the server only to expose their ConVars.
-    if SERVER and recipe.Scope == "cl" then
-        createRecipeConVar(recipe)
+    -- Init has always run even for disabled recipes. Some recipes publish
+    -- shared helpers there. Server-side cl_ files only declare metadata.
+    if not (SERVER and recipe.Scope == "cl") then recipe:Init() end
+    createRecipeConVar(recipe)
+    pendingRecipes[#pendingRecipes + 1] = recipe
+end
+
+local function activateRecipe(recipe)
+    if SERVER and recipe.Scope == "cl" then return end
+    if recipe.Scope == "ts" then
+        MEL.SystemRecipes[recipe.ClassName] = recipe
+        if Turbostroi and Turbostroi.RegisterSystem then
+            registerSimulationFile("metrostroi/extensions/function_inject.lua")
+            registerSimulationFile("metrostroi/extensions/turbostroi/bootstrap.lua")
+            registerSimulationFile(recipe.FileName)
+        end
         return
     end
 
-    recipe:Init()
-    createRecipeConVar(recipe)
-    if isRecipeEnabled(recipe.ClassName) then
-        if recipe.Scope == "ts" then
-            MEL.SystemRecipes[recipe.ClassName] = recipe
-            if Turbostroi and Turbostroi.RegisterSystem then
-                registerSimulationFile("metrostroi/extensions/function_inject.lua")
-                registerSimulationFile("metrostroi/extensions/turbostroi/bootstrap.lua")
-                registerSimulationFile(recipe.FileName)
-            end
-            return
-        end
-        -- add it to inject stack
-        if recipe.BackportPriority then
-            table.insert(MEL.InjectStack, 1, recipe)
-        else
-            table.insert(MEL.InjectStack, recipe)
-        end
+    if recipe.BackportPriority then
+        table.insert(MEL.InjectStack, 1, recipe)
+    else
+        table.insert(MEL.InjectStack, recipe)
+    end
+    for key, value in pairs(recipe.Specific) do
+        MEL.RecipeSpecific[key] = value
+    end
+end
 
-        -- add recipe specific things
-        for key, value in pairs(recipe.Specific) do
-            MEL.RecipeSpecific[key] = value
+local function activateRecipes()
+    -- The backport and ordinary passes share one decision per load.
+    if not pendingRecipes then return end
+    local active = MEL._ResolveRecipeDependencies(pendingRecipes)
+    for _, recipe in ipairs(pendingRecipes) do
+        if active[recipe.ClassName] then
+            local ok, err = xpcall(activateRecipe, debug.traceback, recipe)
+            if not ok then MEL._LogError(Format("failed to activate recipe %s: %s", recipe.ClassName, err)) end
         end
     end
+    pendingRecipes = nil
 end
 
 local scopes = {
@@ -373,7 +380,9 @@ local function loadRecipe(filename)
 end
 
 local function discoverRecipies()
+    if MEL._RestoreSpawnerFields then MEL._RestoreSpawnerFields() end
     MEL.SystemRecipes = {}
+    pendingRecipes = {}
     -- load all recipies recursively
     MEL._LogInfo("loading recipies...")
     local recipe_files = {}
@@ -693,6 +702,7 @@ local function createEntityLookup()
 end
 
 local function inject(isBackports)
+    activateRecipes()
     MEL.BuildingSpawner = true
     if CLIENT then
         for _, class in ipairs(MEL.TrainClasses) do

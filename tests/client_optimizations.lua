@@ -67,7 +67,7 @@ local function load(server, workshop, profiler)
             Exists = function() return false end,
             Find = function(pattern)
                 if pattern == "metrostroi/extensions/*.lua" then
-                    local files = {"backports.lua", "function_inject.lua"}
+                    local files = {"backports.lua", "function_inject.lua", "recipe_dependencies.lua"}
                     if profiler then files[#files + 1] = "profiler.lua" end
                     return files
                 end
@@ -129,9 +129,28 @@ local function load(server, workshop, profiler)
     apply()
     check()
     assert(mel.Recipes.gmod_subway_base_marker.sh.smooth == base.ShowHideSmooth)
+    local previousCreate = base.CreateCSEnts
     reload()
     check()
     assert(mel.Recipes.gmod_subway_base_marker.sh.smooth == base.ShowHideSmooth)
+    if workshop then
+        -- Existing wagons keep the old method when the Think hook is replaced.
+        local clock, now = env.SysTime, 0
+        env.SysTime = function() return now end
+        settings.metrostroi_softdrawmultipier = 100
+        local train = {ClientProps = {a = {}, b = {}, c = {}, d = {}}, ClientEnts = {}}
+        function train:SpawnCSEnt(key)
+            self.ClientEnts[key] = {}
+            return true
+        end
+        hooks.SpawnElasped()
+        now = 0.1
+        assert(not previousCreate(train) and table.Count(train.ClientEnts) == 2)
+        hooks.SpawnElasped()
+        now = 0.2
+        assert(previousCreate(train) and table.Count(train.ClientEnts) == 4)
+        env.SysTime = clock
+    end
     return env, base, platform, hooks, settings
 end
 
