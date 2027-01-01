@@ -566,6 +566,8 @@ local function injectFieldUpdateHelper(entclass)
     if entclass == "gmod_subway_81-717_mvm_custom" then entclass_inject = "gmod_subway_81-717_mvm" end
     if entclass == "gmod_subway_81-717_lvz_custom" then entclass_inject = "gmod_subway_81-717_lvz" end
 
+    -- Missing NW2 data must differ from every real value, including 0, 1 and false.
+    local unset = {}
     local function checkReloadProps(wagon, forceDebug)
         MEL._RefreshClientPropVisibility(wagon, MEL.ClientPropHideRules[entclass])
         local reload = MEL.ClientPropsToReload[entclass]
@@ -574,7 +576,7 @@ local function injectFieldUpdateHelper(entclass)
 
         for key, props in pairs(reload) do
             local value = wagon:GetNW2Var(key)
-            if value == nil then value = wagon:GetNW2Int(key, 1) end
+            if value == nil then value = unset end
             if (forceDebug and MEL.IsDebug()) or wagon.MELClientPropReloadValues[key] ~= value then
                 for _, prop_name in pairs(props) do
                     wagon:RemoveCSEnt(prop_name)
