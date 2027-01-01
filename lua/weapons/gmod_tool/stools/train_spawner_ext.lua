@@ -1,7 +1,7 @@
 TOOL.AddToMenu = false
 local utils = include("entities/gmod_train_spawner_ext/utils.lua")
+local Wagons = SERVER and include("entities/gmod_train_spawner_ext/wagons.lua")
 local coupling = SERVER and include("entities/gmod_train_spawner_ext/sv_coupling.lua")
-local C_MaxWagons = GetConVar("metrostroi_maxwagons")
 if CLIENT then
     language.Add("tool.train_spawner_ext.name", "Train Spawner")
     language.Add("tool.train_spawner_ext.desc", "Spawns a train")
@@ -155,7 +155,7 @@ function TOOL:Think()
             local oldOR = self.GhostEntities[1].OnRemove
             self.GhostEntities[1].OnRemove = function(ent)
                 hook.Remove("Think", ent)
-                oldOR(ent)
+                if oldOR then oldOR(ent) end
             end
         else
             self:UpdateGhost()
@@ -181,8 +181,9 @@ local function newOperation(tool, stock)
         count = stock and tool.Settings.WagNum or tool.Settings.wagonCount,
         options = stock and tool.Settings or tool.Settings.options,
         fields = utils.convertToNamedFormat(tool.Train.Spawner),
-        choices = {},
-        stock = stock
+        -- A single snapshot per consist is shared by per-train recipe callbacks.
+        stored = stock and tool.Settings or utils.wagonSettings(tool.Settings),
+        choices = {}
     }
 end
 
@@ -203,7 +204,7 @@ TOOL.setOptions = setOptions
 local function applySettings(tool, wagon, rotated, index, operation, editMode)
     local spawner = tool.Train.Spawner
     local settings = tool.Settings
-    if not operation.stock then wagon._Settings = settings end
+    wagon._Settings = operation.stored
     setOptions(tool, wagon, rotated, index, editMode == "single", operation)
     if spawner.func then spawner.func(wagon, index, operation.count, rotated) end
     if spawner.wagfunc then
@@ -240,12 +241,9 @@ function TOOL:SpawnWagon(trace, stock)
         return pos, ang, track
     end
 
-    -- Some E-series spawn functions still read settings at the top level.
-    local settings = table.Copy(self.Settings)
+    -- spawnfunc may add temporary state while choosing the car classes.
+    local settings = table.Copy(operation.stored)
     settings.WagNum = count
-    for k, v in pairs(operation.options) do
-        if settings[k] == nil then settings[k] = v end
-    end
 
     -- Preserve the original spawner's entity index randomization.
     local placeholders = {}
@@ -331,29 +329,35 @@ function TOOL:Finish()
     self.GhostEntities = {}
 end
 
+local function selectTool(ply, settings)
+    local tool = ply:GetTool("train_spawner_ext")
+    if not tool then return end
+    local class = istable(settings) and settings.Train
+    local train = isstring(class) and scripted_ents.Get(class)
+    local copy = train and utils.copySettings(settings, train.Spawner)
+    if not copy then return end
+    tool.AllowSpawn = true
+    tool.Settings, tool.Train = copy, train
+    ply:ConCommand("gmod_tool train_spawner_ext")
+    ply:SelectWeapon("gmod_tool")
+    return copy
+end
+
 function TOOL:Reload(trace)
     if CLIENT then return end
     local ply = self:GetOwner()
     if IsValid(trace.Entity) and trace.Entity._Settings then
-        ply:ConCommand("gmod_tool train_spawner_ext")
-        ply:SelectWeapon("gmod_tool_ext")
-        local tool = ply:GetTool("train_spawner_ext")
-        tool.AllowSpawn = true
-        tool.Settings = trace.Entity._Settings
-        local ENT = scripted_ents.Get(tool.Settings.Train)
-        if not ENT then
-            tool.AllowSpawn = false
-        else
-            tool.Train = ENT
+        local settings = selectTool(ply, trace.Entity._Settings)
+        if settings then
+            net.Start("train_spawner_open_ext")
+            net.WriteTable(settings)
+            net.Send(ply)
+            return
         end
-
-        net.Start("train_spawner_open_ext")
-        net.WriteTable(tool.Settings)
-        net.Send(ply)
     end
 
-    local spawner = ents.Create("gmod_train_spawner_ext")
-    spawner:SpawnFunction(ply)
+    local spawner = scripted_ents.GetStored("gmod_train_spawner_ext")
+    if spawner then spawner.t:SpawnFunction(ply) end
 end
 
 local function editTrain(tool, target, single)
@@ -381,6 +385,32 @@ local function editTrain(tool, target, single)
     if spawner.postfunc then spawner.postfunc(single and {target} or wagons, tool.Settings.wagonCount) end
 end
 
+local function canSpawn(tool)
+    local owner, settings = tool:GetOwner(), tool.Settings
+    local maximum = GetConVar("metrostroi_maxwagons"):GetInt()
+    local limits = Wagons.Limits(tool.Train.Spawner, maximum)
+    local count = Wagons.Count(limits, settings.wagonCount)
+    local remaining = math.min(
+        GetConVar("metrostroi_maxtrains_onplayer"):GetInt() * maximum - Metrostroi.TrainCountOnPlayer(owner),
+        GetConVar("metrostroi_maxtrains"):GetInt() * maximum - Metrostroi.TrainCount()
+    )
+    if limits.unavailable or count > remaining then
+        owner:LimitHit("train_limit")
+        return false
+    end
+
+    settings.wagonCount, settings.WagNum = count, count
+    local blocked = hook.Run("MetrostroiSpawnerRestrict", owner, settings)
+    local approved = Wagons.AfterRestriction(limits, count, settings, remaining)
+    if blocked or not approved then
+        settings.wagonCount, settings.WagNum = count, count
+        owner:LimitHit(blocked and "spawner_restrict" or "train_limit")
+        return false
+    end
+    settings.wagonCount, settings.WagNum = approved, approved
+    return true
+end
+
 function TOOL:LeftClick(trace)
     if not self.Train then return end
     local class = IsValid(trace.Entity) and trace.Entity:GetClass()
@@ -389,20 +419,7 @@ function TOOL:LeftClick(trace)
         return
     end
 
-    if not self.AllowSpawn or not self.Train then return end
-    if SERVER then
-        if self.Settings.wagonCount > C_MaxWagons:GetInt() then self.Settings.wagonCount = C_MaxWagons:GetInt() end
-        if Metrostroi.TrainCountOnPlayer(self:GetOwner()) + self.Settings.wagonCount > GetConVar("metrostroi_maxtrains_onplayer"):GetInt() * C_MaxWagons:GetInt() or Metrostroi.TrainCount() + self.Settings.wagonCount > GetConVar("metrostroi_maxtrains"):GetInt() * C_MaxWagons:GetInt() then
-            self:GetOwner():LimitHit("train_limit")
-            return
-        end
-
-        if hook.Run("MetrostroiSpawnerRestrict", self:GetOwner(), self.Settings) then
-            self:GetOwner():LimitHit("spawner_restrict")
-            return
-        end
-    end
-
+    if not self.AllowSpawn or SERVER and not canSpawn(self) then return end
     self:SpawnWagon(trace)
     return
 end
@@ -428,17 +445,7 @@ end
 if SERVER then
     util.AddNetworkString("train_spawner_open_ext")
     net.Receive("train_spawner_open_ext", function(len, ply)
-        ply:ConCommand("gmod_tool train_spawner_ext")
-        ply:SelectWeapon("gmod_tool_ext")
-        local tool = ply:GetTool("train_spawner_ext")
-        tool.AllowSpawn = true
-        tool.Settings = net.ReadTable()
-        local ENT = scripted_ents.Get(tool.Settings.Train)
-        if not ENT then
-            tool.AllowSpawn = false
-        else
-            tool.Train = ENT
-        end
+        selectTool(ply, net.ReadTable())
     end)
     return
 end

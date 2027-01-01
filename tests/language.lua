@@ -65,6 +65,8 @@ assert(weapon.PrintName == "tool-ru")
 local copy = table.Copy(map)
 local named = {Name = "Test.Field", Type = "List", Translation = "Raw", Elements = {"Old", "New"}}
 MEL.AddSpawnerField(class, named)
+assert(named[1] == nil and MEL.GetSpawner(ent)[1] == named)
+assert(ent.Spawner[1][1] == named.Name and ent.Spawner[1][3] == nil and #ent.Spawner[1] > 0)
 assert(L.GetSpawnerFieldName(class, named) == "RU")
 assert(L.GetSpawnerElementName(class, named, 1) == "old-ru")
 findCalls, changed = 0, 0
@@ -155,4 +157,25 @@ menu[2], menu[3] = external, {"Other"}
 MEL._RestoreSpawnerFields()
 assert(#ent.Spawner == 1 and ent.Spawner[1] == base)
 assert(#menu == 3 and menu[1] == original and menu[2] == external and menu[3][1] == "Other")
+-- Stock reads positional arguments on both realms. Preserve false and zero.
+local function onWagon() end
+local function onChange() end
+local examples = {
+    {Name = "List", Type = "List", Elements = {"a", "b"}, Default = 2, ChangeCallback = onChange},
+    {Name = "Bool", Type = "Boolean", Default = false, ChangeCallback = onChange},
+    {Name = "Slider", Type = "Slider", Default = 0, Min = 0, Max = 1, Decimals = 2}
+}
+for i, option in ipairs(examples) do
+    option.AlsoBase, option.WagonCallback = true, onWagon
+    MEL.AddSpawnerField(class, option)
+    local raw = ent.Spawner[i]
+    assert(raw[1] == option.Name and raw[3] == option.Type and option[1] == nil)
+    local positional = {}
+    for k = 1, 8 do positional[k] = raw[k] end
+    local restored = MEL.Helpers.SpawnerEnsureNamedFormat(positional)
+    assert(restored.Default == option.Default and restored.WagonCallback == onWagon)
+    assert(restored.ChangeCallback == option.ChangeCallback and restored.Decimals == option.Decimals)
+    assert(restored.Min == option.Min and restored.Max == option.Max)
+end
+assert(ent.Spawner[1][4][2] == "b" and ent.Spawner[4] == base)
 print("Language tests passed")

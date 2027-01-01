@@ -170,6 +170,22 @@ function MEL._RestoreSpawnerFields()
     end
 end
 
+-- AlsoBase publishes a copy readable by both the stock client and its tool.
+-- The optional slots differ by type and may include nil, false or zero.
+local stockSlots = {
+    [SpawnerC.TYPE_LIST] = {"Elements", "Default", "WagonCallback", "ChangeCallback"},
+    [SpawnerC.TYPE_BOOLEAN] = {"Default", "WagonCallback", "ChangeCallback"},
+    [SpawnerC.TYPE_SLIDER] = {"Decimals", "Min", "Max", "Default", "WagonCallback"}
+}
+
+local function stockField(field)
+    local copy = table.Copy(field)
+    if copy[1] ~= nil then return copy end
+    copy[1], copy[2], copy[3] = field.Name, field.Translation or field.Name, field.Type
+    for i, key in ipairs(stockSlots[field.Type] or {}) do copy[3 + i] = copy[key] end
+    return copy
+end
+
 function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, overwrite, pos)
     if not ent_or_entclass then
         MEL._LogError("please provide ent_or_entclass in AddSpawnerField")
@@ -205,27 +221,14 @@ function MEL.AddSpawnerField(ent_or_entclass, field_data, random_field_data, ove
         MEL.RandomFields[entclass_random][field_data.Name] = random_data
     end
 
-    local also_base = field_data.AlsoBase
-
     changeField(spawner, field_data.Name, field_data, pos)
 
-    if also_base then
+    if field_data.AlsoBase then
         local base_class = MEL.GetEntclass(ent_or_entclass)
-        if base_class ~= ent_class then
-            local base_table = MEL.EntTables[base_class]
-            local base_spawner = MEL.GetSpawner(base_table)
-            if base_spawner then
-                local base_field = table.Copy(field_data)
-                -- Also populate positional indices so default train_spawner recognizes it too
-                if base_field.Name and base_field[1] == nil then
-                    base_field[1] = base_field.Name
-                    base_field[2] = base_field.Translation or base_field.Name
-                    base_field[3] = base_field.Type
-                    base_field[4] = base_field.Elements
-                end
-                changeField(base_spawner, field_data.Name, base_field, fieldIndex(base_spawner, "SpawnMode"))
-                spawnerChanged(base_class)
-            end
+        local base_spawner = base_class ~= ent_class and MEL.GetSpawner(MEL.EntTables[base_class])
+        if base_spawner then
+            changeField(base_spawner, field_data.Name, stockField(field_data), fieldIndex(base_spawner, "SpawnMode"))
+            spawnerChanged(base_class)
         end
     end
     spawnerChanged(ent_class)

@@ -8,6 +8,8 @@ Spawner.NewPreset = Новый пресет
 Spawner.ManagePresets = Управление пресетами
 Spawner.PresetApplied = Пресет применен
 Spawner.NoOptions = У этого поезда нет дополнительных настроек
+Spawner.UseStock = Штатный спавнер Metrostroi
+Spawner.WagonLimit = Лимит сервера меньше минимальной длины состава для этого поезда.
 
 Spawner.PresetCreator.Title = Новый пресет
 Spawner.PresetCreator.NameLabel = Имя пресета

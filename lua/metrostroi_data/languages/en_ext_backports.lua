@@ -114,6 +114,32 @@ Common.Spawner.SpawnMode.Depot          = Cold and dark
 Common.Spawner.Random                   = Random
 Common.Spawner.Old                      = Old
 Common.Spawner.New                      = New
+
+# Older Workshop spawner fields use these keys directly
+Spawner.717.Common.Random               = @[Common.Spawner.Random]
+Spawner.717.Common.Old                  = @[Common.Spawner.Old]
+Spawner.717.Common.New                  = @[Common.Spawner.New]
+Spawner.717.Common.NewBlue              = @[Common.Spawner.New] (Blue)
+Spawner.717.Type.Line2                  = @[Spawner.717.Line2]
+Spawner.717.Schemes                     = @[Common.Spawner.Scheme]
+Spawner.717.Announcer                   = @[Common.Spawner.Announcer]
+Spawner.717.SpawnMode                   = @[Common.Spawner.SpawnMode]
+Spawner.717.SpawnMode.Full              = @[Common.Spawner.SpawnMode.Full]
+Spawner.717.SpawnMode.Deadlock          = @[Common.Spawner.SpawnMode.Deadlock]
+Spawner.717.SpawnMode.NightDeadlock     = @[Common.Spawner.SpawnMode.NightDeadlock]
+Spawner.717.SpawnMode.Depot             = @[Common.Spawner.SpawnMode.Depot]
+Spawner.722.Announcer                   = @[Common.Spawner.Announcer]
+Spawner.722.InvertSchemes               = @[Common.Spawner.SchemeInvert]
+Spawner.722.Schemes                     = @[Common.Spawner.Scheme]
+Spawner.Common.SpawnMode                = @[Common.Spawner.SpawnMode]
+Spawner.Common.SpawnMode.Full           = @[Common.Spawner.SpawnMode.Full]
+Spawner.Common.SpawnMode.Deadlock       = @[Common.Spawner.SpawnMode.Deadlock]
+Spawner.Common.SpawnMode.NightDeadlock  = @[Common.Spawner.SpawnMode.NightDeadlock]
+Spawner.Common.SpawnMode.Depot          = @[Common.Spawner.SpawnMode.Depot]
+Spawner.Texture                         = @[Common.Spawner.Texture]
+Spawner.CabTexture                      = @[Common.Spawner.CabTexture]
+Spawner.PassTexture                     = @[Common.Spawner.PassTexture]
+
 Common.Spawner.Type                     = Type
 
 Common.Couple.Title         = Coupler menu

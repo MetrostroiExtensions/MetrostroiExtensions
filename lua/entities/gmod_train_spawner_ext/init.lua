@@ -1,46 +1,22 @@
 AddCSLuaFile("cl_init.lua")
 AddCSLuaFile("shared.lua")
 AddCSLuaFile("utils.lua")
-AddCSLuaFile("elements/checkbox_option.lua")
-AddCSLuaFile("elements/list_option.lua")
-AddCSLuaFile("elements/preset_creator_dialog.lua")
-AddCSLuaFile("elements/preset_manager_dialog.lua")
-AddCSLuaFile("elements/slider_option.lua")
-AddCSLuaFile("elements/sidebar_panel.lua")
-include("shared.lua")
-
-util.AddNetworkString "MetrostroiTrainSpawner"
-util.AddNetworkString "MetrostroiTrainCount"
-util.AddNetworkString "MetrostroiMaxWagons"
-CreateConVar("metrostroi_maxtrains",3,{FCVAR_ARCHIVE},"Maximum of allowed trains")
-CreateConVar("metrostroi_maxwagons",3,{FCVAR_ARCHIVE},"Maximum of allowed wagons in 1 train")
-CreateConVar("metrostroi_maxtrains_onplayer",1,{FCVAR_ARCHIVE},"Maximum of allowed trains by player")
-local function MaxWagonsChangeCallback()
-	SetGlobalInt("metrostroi_maxtrains",GetConVarNumber("metrostroi_maxtrains"))
-	SetGlobalInt("metrostroi_maxtrains_onplayer",GetConVarNumber("metrostroi_maxtrains_onplayer"))
-	SetGlobalInt("metrostroi_maxwagons",GetConVarNumber("metrostroi_maxwagons"))
-	timer.Simple(0,function()
-		net.Start("MetrostroiMaxWagons")
-		net.Broadcast()
-	end)
+AddCSLuaFile("wagons.lua")
+local panels = include("shared.lua")
+for _, path in ipairs(panels) do AddCSLuaFile(path) end
+for _, name in ipairs({"bindings", "conflicts", "controller", "fields", "menu", "presets", "state", "trains", "transport"}) do
+    AddCSLuaFile("client/" .. name .. ".lua")
 end
 
-cvars.AddChangeCallback("metrostroi_maxtrains", MaxWagonsChangeCallback)
-cvars.AddChangeCallback("metrostroi_maxtrains_onplayer", MaxWagonsChangeCallback)
-cvars.AddChangeCallback("metrostroi_maxwagons", MaxWagonsChangeCallback)
-local function ShowWindowOnCL(ply, id)
-	SetGlobalInt("metrostroi_train_count",Metrostroi.TrainCount())
-	timer.Simple(0,function()
-		net.Start("MetrostroiTrainSpawner")
-		--net.WriteTable(Metrostroi.Skins)
-		net.Send(ply)
-	end)
-end
-timer.Create("metrostroi-maxtrains-hook",5,0,MaxWagonsChangeCallback)
-function ENT:SpawnFunction(ply, tr)
-	if not ply:HasWeapon("gmod_tool") then
-		--ply:Give("gmod_tool")
-		return
-	end
-	ShowWindowOnCL(ply)
+-- Metrostroi owns the global wagon limits, cvar callbacks and broadcast timer.
+-- Keep the existing entity entry for scripts and the tool's reload action.
+util.AddNetworkString("MetrostroiTrainSpawner")
+function ENT:SpawnFunction(ply)
+    if not ply:HasWeapon("gmod_tool") then return end
+    SetGlobalInt("metrostroi_train_count", Metrostroi.TrainCount())
+    timer.Simple(0, function()
+        if not IsValid(ply) then return end
+        net.Start("MetrostroiTrainSpawner")
+        net.Send(ply)
+    end)
 end

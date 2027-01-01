@@ -1,161 +1,51 @@
-local utils = {
-	preset = {}
-}
-
-local SCHEMA_PATH = "https://raw.githubusercontent.com/MetrostroiExtensions/MetrostroiExtensions/refs/heads/main/data_static/spawner_schema_v1.json"
-local SPAWNER_FOLDER = "metrostroi_extensions/spawner"
-local CYRILLIC_TO_LATIN = {
-	["а"] = "a",
-	["б"] = "b",
-	["в"] = "v",
-	["г"] = "g",
-	["д"] = "d",
-	["е"] = "e",
-	["ё"] = "yo",
-	["ж"] = "zh",
-	["з"] = "z",
-	["и"] = "i",
-	["й"] = "y",
-	["к"] = "k",
-	["л"] = "l",
-	["м"] = "m",
-	["н"] = "n",
-	["о"] = "o",
-	["п"] = "p",
-	["р"] = "r",
-	["с"] = "s",
-	["т"] = "t",
-	["у"] = "u",
-	["ф"] = "f",
-	["х"] = "kh",
-	["ц"] = "ts",
-	["ч"] = "ch",
-	["ш"] = "sh",
-	["щ"] = "shch",
-	["ъ"] = "", -- often omitted
-	["ы"] = "y",
-	["ь"] = "", -- often omitted
-	["э"] = "e",
-	["ю"] = "yu",
-	["я"] = "ya",
-}
-
-local CYRILLIC_UPPER_TO_LOWER = {
-	["А"] = "а",
-	["Б"] = "б",
-	["В"] = "в",
-	["Г"] = "г",
-	["Д"] = "д",
-	["Е"] = "е",
-	["Ё"] = "ё",
-	["Ж"] = "ж",
-	["З"] = "з",
-	["И"] = "и",
-	["Й"] = "й",
-	["К"] = "к",
-	["Л"] = "л",
-	["М"] = "м",
-	["Н"] = "н",
-	["О"] = "о",
-	["П"] = "п",
-	["Р"] = "р",
-	["С"] = "с",
-	["Т"] = "т",
-	["У"] = "у",
-	["Ф"] = "ф",
-	["Х"] = "х",
-	["Ц"] = "ц",
-	["Ч"] = "ч",
-	["Ш"] = "ш",
-	["Щ"] = "щ",
-	["Ъ"] = "ъ",
-	["Ы"] = "ы",
-	["Ь"] = "ь",
-	["Э"] = "э",
-	["Ю"] = "ю",
-	["Я"] = "я",
-}
-
-local function _is_latin(symbol)
-	local code = string.byte(symbol)
-	return (code > 64 and code < 91) or (code > 96 and code < 123)
-end
-
-function utils.preset.safe_name(name)
-	local safe_name = ""
-	for pos, code in utf8.codes(string.lower(name)) do
-		local symbol = utf8.char(code)
-		local transliterized_cyrillic = CYRILLIC_TO_LATIN[CYRILLIC_UPPER_TO_LOWER[symbol] or symbol]
-		-- FIXME: probably not so effictive, cause we create new string on each iteration...
-		-- but who cares? this function is called so rarely
-		safe_name = safe_name .. (transliterized_cyrillic or (_is_latin(symbol) and symbol) or '_')
-	end
-	return safe_name
-end
-
-function utils.preset.export(settings)
-	-- editing same object by link. would it cause problems? it shouldn't :)
-	settings["$schema"] = SCHEMA_PATH
-	-- pretty print in MEL.Debug
-	return util.TableToJSON(settings, MEL.IsDebug())
-end
-
-local function readPreset(path)
-	settingsJson = file.Read(path)
-	if not settingsJson then return end
-	return util.JSONToTable(settingsJson)
-end
-
-function utils.preset.discover()
-	utils.preset.presets = {}
-	local foundFiles, _ = file.Find(Format("%s/*.json", SPAWNER_FOLDER), "DATA")
-	for _, presetFile in pairs(foundFiles) do
-		presetName = string.sub(presetFile, 1, string.find(presetFile, "%.json") - 1)
-		local presetTable = readPreset(Format("%s/%s", SPAWNER_FOLDER, presetFile))
-		if not utils.preset.presets[presetTable.entityClass] then utils.preset.presets[presetTable.entityClass] = {} end
-		presetTable.fileName = presetFile
-		utils.preset.presets[presetTable.entityClass][presetName] = presetTable
-	end
-end
-
--- We probably can use cookie library, but why when we already have preset functionality that we can reuse?
-function utils.preset.saveLatest(settings)
-	local path = Format("%s/latest", SPAWNER_FOLDER)
-	file.CreateDir(path)
-	settingsJson = utils.preset.export(settings)
-	file.Write(Format("%s/%s.json", path, settings.entityClass), settingsJson)
-end
-
-function utils.preset.loadLatest(entityClass)
-	local path = Format("%s/latest/%s.json", SPAWNER_FOLDER, entityClass)
-	return readPreset(path)
-end
-
-function utils.preset.saveNew(fileName, settings)
-	file.CreateDir(SPAWNER_FOLDER)
-	settingsJson = utils.preset.export(settings)
-	file.Write(Format("%s/%s.json", SPAWNER_FOLDER, fileName), settingsJson)
-end
-
-function utils.preset.delete(fileName)
-	file.Delete(Format("%s/%s", SPAWNER_FOLDER, fileName))
-end
-
-function utils.resizeWidth(width)
-	-- return ScrW() * width / 1920
-	return width
-end
-
-function utils.resizeHeight(height)
-	-- return ScrH() * height / 1080
-	return height
-end
+-- Shared with train_spawner_ext, including its stock coupling adapter.
+local utils = {}
 
 function utils.convertToNamedFormat(spawner)
-	local convertedSpawner = {}
-	for i in ipairs(spawner) do
-		convertedSpawner[i] = MEL.Helpers.SpawnerEnsureNamedFormat(spawner[i])
-	end
-	return convertedSpawner
+    -- Addons can leave holes in ENT.Spawner. The form and the server must
+    -- still process the same definitions in the same order.
+    local indices, fields = {}, {}
+    for key in pairs(spawner) do
+        if isnumber(key) then indices[#indices + 1] = key end
+    end
+    table.sort(indices)
+    for _, index in ipairs(indices) do
+        local field = MEL.Helpers.SpawnerEnsureNamedFormat(spawner[index])
+        if istable(field) and isstring(field.Name) then fields[#fields + 1] = field end
+    end
+    return fields
 end
+
+-- A wagon may have been spawned by the original (flat) tool or by MEL.
+-- Build a fresh table so editing a copied train never edits the source settings.
+function utils.copySettings(settings, spawner)
+    if not istable(settings) or not isstring(settings.Train) or not istable(spawner) then return end
+    local count = settings.WagNum or settings.wagonCount
+    if not isnumber(count) or count < 1 or count % 1 ~= 0 then return end
+    if settings.options ~= nil and not istable(settings.options) then return end
+    local copy = {
+        Train = settings.Train, entityClass = settings.Train, AutoCouple = settings.AutoCouple ~= false,
+        wagonCount = count, WagNum = count, options = {}
+    }
+    for _, field in ipairs(utils.convertToNamedFormat(spawner)) do
+        -- Stock can change a flat value after copying a MEL wagon.
+        local value = settings[field.Name]
+        if value == nil and settings.options then value = settings.options[field.Name] end
+        if isnumber(value) and math.abs(value) < math.huge or isstring(value) or isbool(value) then
+            copy.options[field.Name] = value
+        end
+    end
+    return copy
+end
+
+-- Stock Reload and some spawnfunc implementations read options at the top
+-- level. Keep the nested MEL settings too, without changing the tool or hooks.
+function utils.wagonSettings(settings)
+    local copy = table.Copy(settings)
+    for name, value in pairs(copy.options) do
+        if copy[name] == nil then copy[name] = value end
+    end
+    return copy
+end
+
 return utils

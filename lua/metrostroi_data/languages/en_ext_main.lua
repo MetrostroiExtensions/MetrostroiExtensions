@@ -8,6 +8,8 @@ Spawner.NewPreset = New preset
 Spawner.ManagePresets = Manage presets
 Spawner.PresetApplied = Preset applied
 Spawner.NoOptions = This train has no additional settings
+Spawner.UseStock = Use original Metrostroi spawner
+Spawner.WagonLimit = The server limit is below the minimum train length for this model.
 
 Spawner.PresetCreator.Title = New preset
 Spawner.PresetCreator.NameLabel = Preset name

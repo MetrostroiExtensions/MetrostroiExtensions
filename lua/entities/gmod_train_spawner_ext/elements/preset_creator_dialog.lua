@@ -1,38 +1,39 @@
-local utils = include("entities/gmod_train_spawner_ext/utils.lua")
-PANEL = {}
+local PANEL = {}
+
 function PANEL:Init()
+    self:SetSize(320, 104)
     self:Center()
     self:SetDrawOnTop(true)
-    self:SetTall(utils.resizeHeight(100))
-    self:SetWide(utils.resizeWidth(300))
-    self:SetTitle(Metrostroi.GetPhrase("Spawner.PresetCreator.Title"))
-
-    self.namePanel = self:Add("DPanel")
-    self.namePanel:SetPaintBackground(false)
-    self.namePanel:Dock(TOP)
-    self.nameLabel = self.namePanel:Add("DLabel")
-    self.nameLabel:Dock(LEFT)
-    self.nameLabel:SetText(Metrostroi.GetPhrase("Spawner.PresetCreator.NameLabel"))
-    self.nameEdit = self.namePanel:Add("DTextEntry")
-    self.nameEdit:Dock(RIGHT)
-    self.nameEdit:SetWide(utils.resizeWidth(200))
-    self.nameEdit:SetPlaceholderText(Metrostroi.GetPhrase("Spawner.PresetCreator.NamePlaceholder"))
-
-    self.nameEdit.OnChange = function(nameEdit)
-        self.createButton:SetDisabled(nameEdit:GetText() == "")
-    end
+    self:MakePopup()
 
     self.createButton = self:Add("DButton")
     self.createButton:Dock(BOTTOM)
-    self.createButton:SetWide(160)
-    self.createButton:SetText(Metrostroi.GetPhrase("Spawner.PresetCreator.CreateButton"))
     self.createButton:SetIcon("icon16/add.png")
     self.createButton:SetDisabled(true)
-
-    self.createButton.DoClick = function()
-        self:OnCreatePressed(self.nameEdit:GetText())
-        self:Close()
+    self.nameLabel = self:Add("DLabel")
+    self.nameLabel:Dock(LEFT)
+    self.nameEdit = self:Add("DTextEntry")
+    self.nameEdit:Dock(FILL)
+    self.nameEdit:DockMargin(0, 6, 0, 10)
+    self.nameEdit.OnChange = function(edit)
+        self.createButton:SetDisabled(string.Trim(edit:GetText()) == "")
     end
+    local function submit()
+        local name = string.Trim(self.nameEdit:GetText())
+        if name ~= "" and self:OnCreatePressed(name) ~= false then self:Close() end
+    end
+    self.createButton.DoClick = submit
+    self.nameEdit.OnEnter = submit
+    self:RefreshLanguage()
+    self.nameEdit:RequestFocus()
+end
+
+function PANEL:RefreshLanguage()
+    self:SetTitle(Metrostroi.GetPhrase("Spawner.PresetCreator.Title"))
+    self.nameLabel:SetText(Metrostroi.GetPhrase("Spawner.PresetCreator.NameLabel"))
+    self.nameLabel:SizeToContentsX(10)
+    self.nameEdit:SetPlaceholderText(Metrostroi.GetPhrase("Spawner.PresetCreator.NamePlaceholder"))
+    self.createButton:SetText(Metrostroi.GetPhrase("Spawner.PresetCreator.CreateButton"))
 end
 
 function PANEL:OnCreatePressed(name) end

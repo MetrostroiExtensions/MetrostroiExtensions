@@ -8,7 +8,13 @@ function Language.PublishSpawner(class, ent, name)
     local view = {}
     for index, raw in pairs(source) do
         view[index] = raw
-        if isnumber(index) and istable(raw) and isstring(raw[1]) then
+        if isnumber(index) and istable(raw) and isstring(raw.Name) and raw[1] == nil then
+            -- Stock counts #menu == 0 as a blank row. A named-only field
+            -- occupies no space there, but keeps its index and MEL metadata.
+            local target = {[1] = raw.Name}
+            for k, v in pairs(raw) do target[k] = v end
+            view[index] = target
+        elseif isnumber(index) and istable(raw) and isstring(raw[1]) then
             local field = MEL.Helpers.SpawnerEnsureNamedFormat(raw)
             local target = {}
             for k, v in pairs(raw) do target[k] = v end
